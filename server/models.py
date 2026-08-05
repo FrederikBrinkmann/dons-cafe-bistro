@@ -28,8 +28,8 @@ class Order(db.Model):
 
     status = db.Column(db.String(20), nullable=False, default="neu")  # neu | bestaetigt | abgelehnt
 
-    telegram_chat_id = db.Column(db.String(64), nullable=True)
-    telegram_message_id = db.Column(db.Integer, nullable=True)
+    matrix_room_id = db.Column(db.String(128), nullable=True)
+    matrix_event_id = db.Column(db.String(255), nullable=True)  # Event-ID der Bot-Nachricht (für Reaktionen)
 
     confirmed_at = db.Column(db.DateTime, nullable=True)
 

@@ -1,5 +1,5 @@
 """E-Mail-Versand per smtplib (bewusst ohne Flask-Mail), damit auch der
-eigenständige telegram_worker.py-Prozess ohne Flask-Request-Context Mails
+eigenständige matrix_worker.py-Prozess ohne Flask-Request-Context Mails
 verschicken kann."""
 import logging
 import smtplib
@@ -44,10 +44,10 @@ def _send(subject: str, recipients: list[str], body: str, attachment: tuple[str,
 
 
 def send_store_notification_fallback(order, business_name: str) -> None:
-    """Fallback, falls Telegram nicht konfiguriert ist oder fehlschlägt — die Bestellung
+    """Fallback, falls Matrix nicht konfiguriert ist oder fehlschlägt — die Bestellung
     darf niemals unbemerkt bleiben."""
     lines = [
-        f"Neue Bestellung #{order.id} bei {business_name} (Telegram nicht erreichbar/konfiguriert)",
+        f"Neue Bestellung #{order.id} bei {business_name} (Matrix nicht erreichbar/konfiguriert)",
         "",
         f"Name: {order.customer_name}",
         f"E-Mail: {order.email}",
@@ -66,7 +66,7 @@ def send_store_notification_fallback(order, business_name: str) -> None:
     if order.message:
         lines.append(f"Hinweis: {order.message}")
     lines.append("")
-    lines.append("Bitte manuell im Admin-Prozess bestätigen/ablehnen (Telegram-Bot prüfen).")
+    lines.append("Bitte manuell im Admin-Prozess bestätigen/ablehnen (Matrix-Bot prüfen).")
 
     store_email = current_app.config.get("STORE_NOTIFICATION_EMAIL", "")
     _send(f"Neue Bestellung #{order.id} — {business_name}", [store_email], "\n".join(lines))

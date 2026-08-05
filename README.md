@@ -1,7 +1,7 @@
 # Don's Café & Bistro — Website
 
 Mobile-first optimierte Website für Don's Café & Bistro, Kiel, mit Online-Bestellung
-(Catering-Stepper), Chef-Bestätigung per Telegram und automatischer PDF-Rechnung.
+(Catering-Stepper), Chef-Bestätigung per Matrix und automatischer PDF-Rechnung.
 
 ## Struktur
 
@@ -17,7 +17,7 @@ assets/                → verwendete Bilder (komprimiert), Originale in assets/
   zimtschnecken.jpg       Süßes
   fonts/                  hier die echten Markenfonts ablegen (siehe unten)
 server/                → Backend (Flask): liefert die Website aus + nimmt Bestellungen
-                          entgegen (POST /api/orders) + Telegram-Bestätigung durch den
+                          entgegen (POST /api/orders) + Matrix-Bestätigung durch den
                           Chef + PDF-Rechnung per E-Mail. Siehe server/README.md.
 _flask-app/            → ALTES Backend, Relikt der Vorgängerversion — wird nicht mehr
                           verwendet, bleibt nur zur Referenz liegen.
@@ -25,22 +25,23 @@ _flask-app/            → ALTES Backend, Relikt der Vorgängerversion — wird 
 
 Die Website läuft nicht mehr eigenständig als reine Datei, sondern wird vom Backend in
 `server/` ausgeliefert (`python -m server.app` bzw. Docker) — siehe `server/README.md`
-für Setup, Telegram-Bot-Einrichtung und Deployment. Zum reinen Ansehen des Designs kann
+für Setup, Matrix-Bot-Einrichtung und Deployment. Zum reinen Ansehen des Designs kann
 `index.html` weiterhin direkt im Browser geöffnet werden, aber Bestellungen funktionieren
 dann nicht (der Bestell-Button ruft `/api/orders` auf, das gibt es nur über das Backend).
 
 ## Bestell- & Bestätigungs-Ablauf
 
 1. Kunde stellt sich im Catering-Stepper Produkte zusammen, akzeptiert die AGB und sendet ab.
-2. Backend legt die Bestellung an (Status „neu") und schickt dem Chef eine Telegram-Nachricht
-   mit „✅ Bestätigen" / „❌ Ablehnen"-Buttons (Fallback: E-Mail, falls Telegram nicht erreichbar).
-3. Bestätigt der Chef in Telegram, bekommt der Kunde automatisch eine E-Mail mit PDF-Rechnung.
+2. Backend legt die Bestellung an (Status „neu") und schickt dem Chef eine Matrix-Nachricht
+   mit der Bitte, mit „✅" zu bestätigen bzw. mit „❌" abzulehnen (Emoji-Reaktion; Fallback:
+   E-Mail, falls Matrix nicht erreichbar).
+3. Bestätigt der Chef in Matrix, bekommt der Kunde automatisch eine E-Mail mit PDF-Rechnung.
    Lehnt er ab, bekommt der Kunde eine höfliche Absage-Mail.
 
 ## Noch zu erledigen
 
-1. **Backend live schalten** (siehe `server/README.md`): Telegram-Bot-Token + Chat-ID des
-   Chefs besorgen, SMTP-Zugangsdaten eintragen, Hosting-Ziel festlegen.
+1. **Backend live schalten** (siehe `server/README.md`): Matrix-Bot-Account + Access-Token +
+   Raum-ID besorgen, SMTP-Zugangsdaten eintragen, Hosting-Ziel festlegen.
 2. **Markenfonts (Smoothie & Basic Sans):**
    Die Font-Dateien als `assets/fonts/basic-sans.woff2` und `assets/fonts/smoothie.woff2`
    ablegen — sie werden dann automatisch genutzt. Solange sie fehlen, laufen nahe

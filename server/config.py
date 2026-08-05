@@ -24,8 +24,12 @@ class Config:
     SITE_DIR = SITE_DIR
     SITE_DOMAIN = os.getenv("SITE_DOMAIN", "dons-cafe-bistro.de")
 
-    TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
-    TELEGRAM_CHEF_CHAT_ID = os.getenv("TELEGRAM_CHEF_CHAT_ID", "")
+    MATRIX_HOMESERVER = os.getenv("MATRIX_HOMESERVER", "https://matrix.org")
+    MATRIX_USER_ID = os.getenv("MATRIX_USER_ID", "")  # z. B. "@donscafe-bot:matrix.org"
+    MATRIX_ACCESS_TOKEN = os.getenv("MATRIX_ACCESS_TOKEN", "")
+    MATRIX_DEVICE_ID = os.getenv("MATRIX_DEVICE_ID", "dons-cafe-server")
+    MATRIX_ROOM_ID = os.getenv("MATRIX_ROOM_ID", "")  # z. B. "!abcDEF:matrix.org"
+    MATRIX_CHEF_USER_ID = os.getenv("MATRIX_CHEF_USER_ID", "")  # z. B. "@chef:matrix.org"
 
     SMTP_HOST = os.getenv("SMTP_HOST", "smtp.example.com")
     SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))

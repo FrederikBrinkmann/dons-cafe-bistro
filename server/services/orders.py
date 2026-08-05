@@ -1,7 +1,7 @@
 """Geschäftslogik rund um Bestellungen: Validierung, Anlegen, Bestätigen, Ablehnen.
 
-Wird sowohl von der HTTP-API (routes/api.py) als auch vom Telegram-Worker
-(telegram_worker.py) verwendet — daher keine Flask-Request-Abhängigkeiten hier,
+Wird sowohl von der HTTP-API (routes/api.py) als auch vom Matrix-Worker
+(matrix_worker.py) verwendet — daher keine Flask-Request-Abhängigkeiten hier,
 nur `current_app` für Config/Logging.
 """
 import json
@@ -12,7 +12,7 @@ from flask import current_app
 
 from . import email as email_service
 from . import invoice as invoice_service
-from . import telegram as telegram_service
+from . import matrix_chat
 from ..extensions import db
 from ..models import Order
 
@@ -105,7 +105,7 @@ def validate_and_normalize(data: dict) -> dict:
 
 
 def create_order(data: dict) -> Order:
-    """Validiert, legt die Order an und benachrichtigt den Chef (Telegram, sonst E-Mail-Fallback).
+    """Validiert, legt die Order an und benachrichtigt den Chef (Matrix, sonst E-Mail-Fallback).
     Wirft ValidationError bei ungültigen Eingaben. Benachrichtigungsfehler werden geloggt,
     nicht geworfen — eine einmal angelegte Order geht nie verloren."""
     clean = validate_and_normalize(data)
@@ -132,11 +132,11 @@ def create_order(data: dict) -> Order:
     business_name = _business_name()
     sent = False
     try:
-        sent = telegram_service.send_order_to_chef(order, business_name)
+        sent = matrix_chat.send_order_to_chef(order, business_name)
         if sent:
             db.session.commit()
     except Exception:
-        log.exception("Telegram-Versand für Bestellung #%s fehlgeschlagen.", order.id)
+        log.exception("Matrix-Versand für Bestellung #%s fehlgeschlagen.", order.id)
         sent = False
 
     if not sent:
@@ -148,9 +148,12 @@ def create_order(data: dict) -> Order:
     return order
 
 
-def confirm_order(order: Order) -> bool:
+async def confirm_order(order: Order) -> bool:
     """Bestätigt eine Bestellung (idempotent). Gibt False zurück, wenn sie bereits
-    bearbeitet war."""
+    bearbeitet war.
+
+    ASYNC, weil der einzige Aufrufer der matrix_worker.py ist, der bereits in einem
+    asyncio-Event-Loop läuft (Reaktion des Chefs auf die Bestellnachricht)."""
     if order.status != "neu":
         return False
     order.status = "bestaetigt"
@@ -165,18 +168,18 @@ def confirm_order(order: Order) -> bool:
         log.exception("Rechnungsversand für Bestellung #%s fehlgeschlagen.", order.id)
 
     try:
-        telegram_service.edit_message(
-            order.telegram_chat_id,
-            order.telegram_message_id,
+        await matrix_chat.send_status_update(
+            order,
             f"✅ Bestellung #{order.id} bestätigt am {order.confirmed_at.strftime('%d.%m.%Y %H:%M')}.",
         )
     except Exception:
-        log.exception("Telegram-Update für Bestellung #%s fehlgeschlagen.", order.id)
+        log.exception("Matrix-Update für Bestellung #%s fehlgeschlagen.", order.id)
 
     return True
 
 
-def reject_order(order: Order) -> bool:
+async def reject_order(order: Order) -> bool:
+    """ASYNC — siehe Hinweis bei confirm_order()."""
     if order.status != "neu":
         return False
     order.status = "abgelehnt"
@@ -189,12 +192,8 @@ def reject_order(order: Order) -> bool:
         log.exception("Absage-Mail für Bestellung #%s fehlgeschlagen.", order.id)
 
     try:
-        telegram_service.edit_message(
-            order.telegram_chat_id,
-            order.telegram_message_id,
-            f"❌ Bestellung #{order.id} abgelehnt.",
-        )
+        await matrix_chat.send_status_update(order, f"❌ Bestellung #{order.id} abgelehnt.")
     except Exception:
-        log.exception("Telegram-Update für Bestellung #%s fehlgeschlagen.", order.id)
+        log.exception("Matrix-Update für Bestellung #%s fehlgeschlagen.", order.id)
 
     return True

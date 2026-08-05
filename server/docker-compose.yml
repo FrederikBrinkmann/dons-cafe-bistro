@@ -11,12 +11,12 @@ services:
     volumes:
       - orders_instance:/app/server/instance
 
-  telegram-bot:
+  matrix-bot:
     build:
       context: ..
       dockerfile: server/Dockerfile
     restart: unless-stopped
-    command: ["python", "-m", "server.telegram_worker"]
+    command: ["python", "-m", "server.matrix_worker"]
     env_file:
       - .env
     volumes:

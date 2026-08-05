@@ -4,7 +4,7 @@ Schlankes Flask-Backend, das
 
 - die statische Website (`../index.html`, `../agb.html`, `../impressum.html`, `../assets/`) direkt ausliefert,
 - Catering-Bestellungen aus dem Formular auf der Website entgegennimmt (`POST /api/orders`),
-- den Chef per **Telegram** benachrichtigt (mit „Bestätigen"/„Ablehnen"-Buttons),
+- den Chef per **Matrix** (z. B. matrix.org, mit dem Element-Client) benachrichtigt — Bestätigen/Ablehnen per Emoji-Reaktion (✅/❌) auf die Bot-Nachricht,
 - nach Bestätigung automatisch eine **PDF-Rechnung** erzeugt und sie dem Kunden per E-Mail zuschickt.
 
 Der alte Ordner `_flask-app/` ist ein Relikt der Vorgängerversion und wird von diesem Backend **nicht** verwendet.
@@ -17,16 +17,27 @@ Kunde füllt Bestellformular aus
         ▼
    Order in DB (status "neu")
         │
-        ├─ Telegram-Nachricht an Chef mit ✅/❌-Buttons
-        │      (falls Telegram nicht konfiguriert/erreichbar: Fallback-E-Mail an STORE_NOTIFICATION_EMAIL)
+        ├─ Matrix-Nachricht an Chef ("mit ✅ bestätigen, mit ❌ ablehnen")
+        │      (falls Matrix nicht konfiguriert/erreichbar: Fallback-E-Mail an STORE_NOTIFICATION_EMAIL)
         ▼
-telegram_worker.py (separater Dauerprozess) pollt Telegram
+matrix_worker.py (separater Dauerprozess) hört per Matrix-Sync auf Reaktionen
         │
-        ├─ Chef klickt ✅ Bestätigen → Status "bestaetigt", PDF-Rechnung + Bestätigungsmail an Kunden
-        └─ Chef klickt ❌ Ablehnen   → Status "abgelehnt", Absage-Mail an Kunden
+        ├─ Chef reagiert mit ✅ → Status "bestaetigt", PDF-Rechnung + Bestätigungsmail an Kunden
+        └─ Chef reagiert mit ❌ → Status "abgelehnt", Absage-Mail an Kunden
 ```
 
-Es gibt bewusst **keine** eigene Admin-Weboberfläche — Telegram ist die Bestätigungs-Oberfläche für den Chef.
+Es gibt bewusst **keine** eigene Admin-Weboberfläche — Matrix (z. B. Element als App/Web-Client)
+ist die Bestätigungs-Oberfläche für den Chef.
+
+**Warum Matrix und keine Inline-Buttons wie bei Telegram?** Matrix hat kein standardisiertes
+Button-Konzept, das in jedem Client funktioniert. Emoji-Reaktionen sind dagegen ein nativer,
+überall unterstützter Matrix-Mechanismus (in Element: gedrückt halten auf die Nachricht →
+Reaktion auswählen) und fühlen sich in der Praxis fast identisch an.
+
+**Wichtige Einschränkung:** Der Raum zwischen Bot und Chef darf **nicht verschlüsselt** sein.
+Verschlüsselte Matrix-Räume brauchen einen zusätzlichen Crypto-Stack (libolm/python-olm),
+der hier bewusst nicht eingebunden wurde, um die Installation einfach zu halten. Beim
+Anlegen des Raums in Element die Verschlüsselung explizit **deaktiviert** lassen.
 
 ## Setup (lokal)
 
@@ -39,28 +50,35 @@ cp .env.example .env   # danach .env mit echten Werten befüllen, siehe unten
 python -m server.app   # NICHT "python app.py" — wegen relativer Imports als Paket starten
 ```
 
-Wichtig: Das Backend muss als Paket (`server.app` / `server.telegram_worker`) gestartet werden, **vom Repo-Root aus** (`Dons Website/`), nicht aus dem `server/`-Ordner heraus:
+Wichtig: Das Backend muss als Paket (`server.app` / `server.matrix_worker`) gestartet werden, **vom Repo-Root aus** (`Dons Website/`), nicht aus dem `server/`-Ordner heraus:
 
 ```bash
 cd "Dons Website"
 python -m server.app
 # in einem zweiten Terminal:
-python -m server.telegram_worker
+python -m server.matrix_worker
 ```
 
 Danach ist die Website unter `http://127.0.0.1:8000` erreichbar.
 
-## Telegram-Bot einrichten
+## Matrix-Bot einrichten
 
-1. In Telegram den Bot **@BotFather** öffnen, `/newbot` senden, Namen vergeben. Du bekommst einen **Bot-Token** (Format `123456789:AA...`) → in `.env` als `TELEGRAM_BOT_TOKEN` eintragen.
-2. Eine Nachricht (z. B. „Hallo") an deinen neuen Bot schicken (einmalig nötig, damit Telegram eine Chat-ID kennt).
-3. Deine **Chat-ID** herausfinden — am einfachsten:
-   ```bash
-   curl "https://api.telegram.org/bot<DEIN_TOKEN>/getUpdates"
-   ```
-   In der JSON-Antwort steht `"chat":{"id": 123456789, ...}` — diese Zahl ist deine `TELEGRAM_CHEF_CHAT_ID`.
-   (Alternative: den Bot `@userinfobot` anschreiben, der zeigt die eigene Chat-ID direkt an.)
-4. Beide Werte in `.env` eintragen. Ohne diese beiden Werte funktioniert die Bestätigung nicht — Bestellungen gehen dann automatisch per **E-Mail-Fallback** an `STORE_NOTIFICATION_EMAIL`, müssen dann aber manuell bearbeitet werden (aktuell gibt es dafür noch keine Weboberfläche, siehe TODOs unten).
+1. **Bot-Account anlegen:** Auf matrix.org (oder einem eigenen Homeserver) einen zweiten Account
+   registrieren, der als Bot dient, z. B. `@donscafe-bot:matrix.org`. → `MATRIX_USER_ID` in `.env`.
+2. **Access-Token besorgen:** Mit dem Bot-Account in Element einloggen, dann
+   Einstellungen → Hilfe & Info → Erweitert → „Access Token ansehen" → Wert kopieren
+   → `.env` als `MATRIX_ACCESS_TOKEN` eintragen. `MATRIX_DEVICE_ID` kann auf dem Default
+   (`dons-cafe-server`) bleiben.
+3. **Raum anlegen:** Einen **unverschlüsselten** Raum erstellen (Verschlüsselung beim Anlegen
+   explizit deaktiviert lassen — siehe Hinweis oben) und den Bot-Account hineinladen. Der Bot
+   nimmt die Einladung beim nächsten Start von `matrix_worker.py` automatisch an. Die Raum-ID
+   (Format `!abcDEF:matrix.org`, in Element unter Raumeinstellungen → Erweitert sichtbar)
+   → `MATRIX_ROOM_ID`.
+4. **Chef-ID eintragen:** Die Matrix-ID des Chefs (z. B. `@chef:matrix.org`) → `MATRIX_CHEF_USER_ID`.
+   Nur Reaktionen von diesem Account werden als Bestätigung/Ablehnung gewertet.
+5. Ohne diese Werte funktioniert die Bestätigung nicht — Bestellungen gehen dann automatisch per
+   **E-Mail-Fallback** an `STORE_NOTIFICATION_EMAIL`, müssen dann aber manuell bearbeitet werden
+   (aktuell gibt es dafür noch keine Weboberfläche, siehe TODOs unten).
 
 ## SMTP einrichten
 
@@ -73,15 +91,15 @@ cd server
 docker compose up --build
 ```
 
-Startet zwei Container: `web` (Website + API) und `telegram-bot` (Poller-Prozess), beide teilen sich die SQLite-Datenbank über ein Docker-Volume.
+Startet zwei Container: `web` (Website + API) und `matrix-bot` (Sync-Prozess), beide teilen sich die SQLite-Datenbank über ein Docker-Volume.
 
 ## Offene TODOs vor dem Live-Gang
 
-- [ ] Echten Telegram-Bot-Token + Chat-ID des Chefs in `.env` eintragen (siehe oben).
+- [ ] Echten Matrix-Bot-Account (Access-Token, Raum-ID, Chef-ID) in `.env` eintragen (siehe oben).
 - [ ] Echte SMTP-Zugangsdaten eintragen.
-- [ ] `STORE_NOTIFICATION_EMAIL` setzen (Fallback, falls Telegram mal ausfällt).
+- [ ] `STORE_NOTIFICATION_EMAIL` setzen (Fallback, falls Matrix mal ausfällt).
 - [ ] In `services/invoice.py` den Platzhalter `"[Kleinunternehmerregelung gem. §19 UStG / USt-IdNr — bitte ergänzen]"` durch die echten Steuerangaben ersetzen.
 - [ ] `agb.html` und `impressum.html` (im Repo-Root) juristisch prüfen lassen — beide enthalten bewusst markierte Platzhalter.
 - [ ] Hosting-Ziel festlegen (Server/VPS mit Docker, Domain, HTTPS/Reverse-Proxy — hier noch nicht enthalten).
 - [ ] `SECRET_KEY` in Produktion auf einen zufälligen Wert setzen.
-- [ ] Optional: serverseitige Preisvalidierung gegen eine Menükarte einbauen (aktuell werden die vom Frontend gesendeten Preise übernommen — der Chef sieht die Bestellung aber vor jeder Bestätigung in Telegram und kann bei Unstimmigkeiten ablehnen/anrufen).
+- [ ] Optional: serverseitige Preisvalidierung gegen eine Menükarte einbauen (aktuell werden die vom Frontend gesendeten Preise übernommen — der Chef sieht die Bestellung aber vor jeder Bestätigung in Matrix und kann bei Unstimmigkeiten ablehnen/anrufen).
