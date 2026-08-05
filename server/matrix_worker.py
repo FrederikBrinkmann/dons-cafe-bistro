@@ -64,10 +64,13 @@ async def run_forever() -> None:
                 order = Order.query.filter_by(matrix_event_id=event.reacts_to).first()
                 if not order or order.status != "neu":
                     return
-                if event.key in CONFIRM_EMOJI:
+                # Clients (z. B. Element) hängen oft den Variation-Selector U+FE0F an
+                # Emoji an ("✅️" statt "✅") — beim Vergleich entfernen, sonst matcht nichts.
+                key = event.key.replace("️", "")
+                if key in CONFIRM_EMOJI:
                     await confirm_order(order)
                     log.info("Bestellung #%s per Matrix-Reaktion (%s) bestätigt.", order.id, event.key)
-                elif event.key in REJECT_EMOJI:
+                elif key in REJECT_EMOJI:
                     await reject_order(order)
                     log.info("Bestellung #%s per Matrix-Reaktion (%s) abgelehnt.", order.id, event.key)
 
