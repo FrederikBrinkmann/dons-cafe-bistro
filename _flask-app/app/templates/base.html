@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="de" style="background-color: #585c3b;">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ page_title }} | {{ business.name }}</title>
+    <meta name="description" content="{{ business.description }}">
+    <meta property="og:title" content="{{ page_title }} | {{ business.name }}">
+    <meta property="og:description" content="{{ business.description }}">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="{{ request.url }}">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        coffee: "#6F4E37",
+                        cream: "#FFF8F0",
+                        olive: "#606C38",
+                        terracotta: "#C2703E"
+                    }
+                }
+            }
+        }
+    </script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script type="application/ld+json">
+        {
+            "@context": "https://schema.org",
+            "@type": "LocalBusiness",
+            "name": "{{ business.name }}",
+            "address": "{{ business.address }}",
+            "telephone": "{{ business.phone }}",
+            "url": "{{ request.url_root.rstrip('/') }}",
+            "sameAs": ["{{ business.instagram }}"]
+        }
+    </script>
+</head>
+<body class="text-stone-900 min-h-screen flex flex-col">
+    <header class="bg-white/90 backdrop-blur border-b border-stone-200 sticky top-0 z-40">
+        <nav class="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+            <a href="{{ url_for('main.index') }}" class="flex items-center gap-3 text-xl font-semibold text-coffee">
+                <img src="{{ url_for('static', filename='images/donsLogo.jpg') }}" alt="Don's Café & Bistro Logo" class="h-10 w-10 rounded-full object-cover border border-stone-200">
+                <span>Don's Café & Bistro</span>
+            </a>
+            <ul class="flex flex-wrap gap-4 text-sm md:text-base">
+                <li><a class="hover:text-terracotta" href="{{ url_for('main.index') }}">Start</a></li>
+                <li><a class="hover:text-terracotta" href="{{ url_for('main.about') }}">Über uns</a></li>
+                <li><a class="hover:text-terracotta" href="{{ url_for('menu.menu') }}">Speisekarte</a></li>
+                <li><a class="hover:text-terracotta" href="{{ url_for('catering.catering') }}">Catering</a></li>
+                <li><a class="hover:text-terracotta" href="{{ url_for('main.contact') }}">Kontakt</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main class="flex-1">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                <div class="max-w-6xl mx-auto px-4 pt-4">
+                    {% for category, message in messages %}
+                        <div class="rounded-lg px-4 py-3 mb-3 {{ 'bg-red-100 text-red-800' if category == 'error' else 'bg-emerald-100 text-emerald-800' }}">
+                            {{ message }}
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endwith %}
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer class="bg-stone-900 text-stone-100 mt-16">
+        <div class="max-w-6xl mx-auto px-4 py-10 grid md:grid-cols-3 gap-8 text-sm">
+            <div>
+                <h2 class="font-semibold mb-2">{{ business.name }}</h2>
+                <img src="{{ url_for('static', filename='images/donsLogo.jpg') }}" alt="Don's Café & Bistro Logo" class="h-14 w-14 rounded-full object-cover border border-stone-700 mb-3">
+                <p>{{ business.address }}</p>
+                <p><a class="underline" href="tel:{{ business.phone|replace(' ', '') }}">{{ business.phone }}</a></p>
+            </div>
+            <div>
+                <h2 class="font-semibold mb-2">Öffnungszeiten</h2>
+                {% include "components/hours.html" %}
+            </div>
+            <div>
+                <h2 class="font-semibold mb-2">Rechtliches</h2>
+                <ul class="space-y-1">
+                    <li><a class="underline" href="{{ url_for('main.impressum') }}">Impressum</a></li>
+                    <li><a class="underline" href="{{ url_for('main.datenschutz') }}">Datenschutz</a></li>
+                    <li><a class="underline" href="{{ business.instagram }}" target="_blank" rel="noopener noreferrer">Instagram</a></li>
+                </ul>
+            </div>
+        </div>
+    </footer>
+    <!-- Chat-Widget -->
+    <div id="chat-widget" class="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-2">
+        <div id="chat-box" class="hidden flex-col w-80 sm:w-96 bg-cream rounded-2xl shadow-2xl border border-stone-200 overflow-hidden" style="height:420px;">
+            <div class="flex items-center justify-between px-4 py-3" style="background-color:#C2703E;">
+                <span class="text-white font-semibold text-sm">💬 Don's Café Assistent</span>
+                <button id="chat-close-btn" class="text-white text-lg leading-none hover:opacity-75" aria-label="Chat schließen">✕</button>
+            </div>
+            <div id="chat-messages" class="flex-1 overflow-y-auto p-4 space-y-3 text-sm bg-cream" style="height:300px;"></div>
+            <div class="flex border-t border-stone-200 bg-white">
+                <input id="chat-input" type="text" placeholder="Frage stellen …"
+                    class="flex-1 px-3 py-2 text-sm outline-none bg-transparent"
+                    aria-label="Nachricht eingeben">
+                <button id="chat-send-btn"
+                    class="px-4 py-2 text-white text-sm font-medium hover:opacity-90 transition"
+                    style="background-color:#C2703E;"
+                    aria-label="Senden">➤</button>
+            </div>
+        </div>
+        <button id="chat-toggle-btn"
+            class="flex items-center gap-2 px-4 py-3 text-white rounded-full shadow-lg font-medium text-sm hover:opacity-90 transition"
+            style="background-color:#C2703E;"
+            aria-label="Chat öffnen">
+            💬 Chat
+        </button>
+    </div>
+
+    <script>
+    (function () {
+        const toggleBtn = document.getElementById('chat-toggle-btn');
+        const closeBtn = document.getElementById('chat-close-btn');
+        const chatBox = document.getElementById('chat-box');
+        const messagesDiv = document.getElementById('chat-messages');
+        const input = document.getElementById('chat-input');
+        const sendBtn = document.getElementById('chat-send-btn');
+
+        function openChat() {
+            chatBox.classList.remove('hidden');
+            chatBox.classList.add('flex');
+            input.focus();
+        }
+
+        function closeChat() {
+            chatBox.classList.add('hidden');
+            chatBox.classList.remove('flex');
+        }
+
+        toggleBtn.addEventListener('click', function () {
+            chatBox.classList.contains('hidden') ? openChat() : closeChat();
+        });
+
+        closeBtn.addEventListener('click', closeChat);
+
+        function appendMessage(sender, text, isBot) {
+            const wrapper = document.createElement('div');
+            wrapper.className = isBot
+                ? 'flex gap-2 items-start'
+                : 'flex gap-2 items-start justify-end';
+
+            const bubble = document.createElement('div');
+            bubble.className = isBot
+                ? 'rounded-2xl rounded-tl-none px-3 py-2 max-w-[85%] text-stone-800 shadow-sm'
+                : 'rounded-2xl rounded-tr-none px-3 py-2 max-w-[85%] text-white shadow-sm';
+            bubble.style.backgroundColor = isBot ? '#f5ede5' : '#C2703E';
+            bubble.textContent = text;
+
+            wrapper.appendChild(bubble);
+            messagesDiv.appendChild(wrapper);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+
+        async function sendMessage() {
+            const msg = input.value.trim();
+            if (!msg) return;
+            appendMessage('Du', msg, false);
+            input.value = '';
+            sendBtn.disabled = true;
+            input.disabled = true;
+
+            const loadingEl = document.createElement('div');
+            loadingEl.className = 'flex gap-2 items-start';
+            loadingEl.innerHTML = '<div class="rounded-2xl rounded-tl-none px-3 py-2 text-stone-500 text-xs shadow-sm" style="background-color:#f5ede5;">…</div>';
+            loadingEl.id = 'chat-loading';
+            messagesDiv.appendChild(loadingEl);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+
+            try {
+                const res = await fetch('/api/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message: msg })
+                });
+                const loading = document.getElementById('chat-loading');
+                if (loading) loading.remove();
+                if (!res.ok) {
+                    appendMessage('Bot', 'Serverfehler – bitte versuche es später erneut.', true);
+                } else {
+                    const data = await res.json();
+                    appendMessage('Bot', data.reply || data.error || 'Keine Antwort.', true);
+                }
+            } catch (err) {
+                const loading = document.getElementById('chat-loading');
+                if (loading) loading.remove();
+                appendMessage('Bot', 'Verbindungsfehler – bitte versuche es später erneut.', true);
+            } finally {
+                sendBtn.disabled = false;
+                input.disabled = false;
+                input.focus();
+            }
+        }
+
+        sendBtn.addEventListener('click', sendMessage);
+        input.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') sendMessage();
+        });
+    })();
+    </script>
+
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="max-w-3xl mx-auto px-4 py-12">
+    <div class="bg-white border border-stone-200 rounded-2xl p-8">
+        <h1 class="text-3xl font-semibold text-coffee">Vielen Dank für Ihre Bestellung!</h1>
+        <p class="mt-3 text-stone-700">Ihre Bestellung wurde erfolgreich übermittelt.</p>
+
+        <dl class="mt-6 grid sm:grid-cols-2 gap-4 text-sm">
+            <div><dt class="font-medium">Bestellnummer</dt><dd>#{{ order.id }}</dd></div>
+            <div><dt class="font-medium">Abholung</dt><dd>{{ order.pickup_datetime.strftime('%d.%m.%Y %H:%M') }} Uhr</dd></div>
+            <div><dt class="font-medium">Name</dt><dd>{{ order.customer_name }}</dd></div>
+            <div><dt class="font-medium">Telefon</dt><dd>{{ order.phone }}</dd></div>
+        </dl>
+
+        <h2 class="text-xl font-semibold mt-8">Zusammenfassung</h2>
+        <ul class="mt-3 space-y-2 text-sm">
+            {% for item in items %}
+                <li class="flex justify-between"><span>{{ item.name }} × {{ item.qty }}</span><span>{{ item.price_label if item.price_label else "%.2f"|format(item.line_total) ~ " €" }}</span></li>
+            {% endfor %}
+        </ul>
+        <p class="mt-4 pt-4 border-t border-stone-200 flex justify-between"><span>Gesamt (geschätzt)</span><strong>{{ "%.2f"|format(order.total_estimate) }} €</strong></p>
+        <p class="text-sm mt-4 text-stone-700">Hinweis: Nur Abholung vor Ort, keine Lieferung. Zahlung bei Abholung.</p>
+    </div>
+</section>
+{% endblock %}
