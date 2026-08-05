@@ -1,0 +1,103 @@
+"""E-Mail-Versand per smtplib (bewusst ohne Flask-Mail), damit auch der
+eigenständige telegram_worker.py-Prozess ohne Flask-Request-Context Mails
+verschicken kann."""
+import logging
+import smtplib
+from email.mime.application import MIMEApplication
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+
+from flask import current_app
+
+log = logging.getLogger(__name__)
+
+
+def _send(subject: str, recipients: list[str], body: str, attachment: tuple[str, bytes] | None = None) -> None:
+    cfg = current_app.config
+    if not cfg.get("SMTP_USER"):
+        log.warning("SMTP_USER nicht gesetzt — E-Mail-Versand übersprungen: %s an %s", subject, recipients)
+        return
+    if not recipients or not any(recipients):
+        log.warning("Kein Empfänger für E-Mail '%s' — Versand übersprungen.", subject)
+        return
+
+    msg = MIMEMultipart()
+    msg["Subject"] = subject
+    msg["From"] = cfg["SMTP_FROM"]
+    msg["To"] = ", ".join(recipients)
+    msg.attach(MIMEText(body, "plain", "utf-8"))
+
+    if attachment:
+        filename, content = attachment
+        part = MIMEApplication(content, _subtype="pdf")
+        part.add_header("Content-Disposition", "attachment", filename=filename)
+        msg.attach(part)
+
+    try:
+        with smtplib.SMTP(cfg["SMTP_HOST"], cfg["SMTP_PORT"], timeout=20) as server:
+            if cfg.get("SMTP_USE_TLS", True):
+                server.starttls()
+            server.login(cfg["SMTP_USER"], cfg["SMTP_PASSWORD"])
+            server.sendmail(cfg["SMTP_FROM"], recipients, msg.as_string())
+    except (smtplib.SMTPException, OSError) as exc:
+        log.error("E-Mail-Versand fehlgeschlagen ('%s' an %s): %s", subject, recipients, exc)
+
+
+def send_store_notification_fallback(order, business_name: str) -> None:
+    """Fallback, falls Telegram nicht konfiguriert ist oder fehlschlägt — die Bestellung
+    darf niemals unbemerkt bleiben."""
+    lines = [
+        f"Neue Bestellung #{order.id} bei {business_name} (Telegram nicht erreichbar/konfiguriert)",
+        "",
+        f"Name: {order.customer_name}",
+        f"E-Mail: {order.email}",
+        f"Telefon: {order.phone or '-'}",
+        f"{order.method}: {order.pickup_date} {order.pickup_time or ''}".strip(),
+    ]
+    if order.method == "Lieferung" and order.address:
+        lines.append(f"Adresse: {order.address}")
+    lines.append("")
+    lines.append("Positionen:")
+    for item in order.items():
+        price = "auf Anfrage" if item.get("unit_price") is None else f"{item['unit_price']:.2f} €"
+        lines.append(f"- {item['qty']}x {item['name']} ({price})")
+    lines.append("")
+    lines.append(f"Gesamt (geschätzt): {order.total_estimate:.2f} €")
+    if order.message:
+        lines.append(f"Hinweis: {order.message}")
+    lines.append("")
+    lines.append("Bitte manuell im Admin-Prozess bestätigen/ablehnen (Telegram-Bot prüfen).")
+
+    store_email = current_app.config.get("STORE_NOTIFICATION_EMAIL", "")
+    _send(f"Neue Bestellung #{order.id} — {business_name}", [store_email], "\n".join(lines))
+
+
+def send_customer_confirmation(order, business_name: str, pdf_bytes: bytes) -> None:
+    body = (
+        f"Hallo {order.customer_name},\n\n"
+        f"vielen Dank! Deine Bestellung #{order.id} bei {business_name} wurde bestätigt.\n\n"
+        f"{order.method} am {order.pickup_date}"
+        + (f" um {order.pickup_time} Uhr" if order.pickup_time else "")
+        + ".\n"
+        f"Gesamtsumme: {order.total_estimate:.2f} €\n\n"
+        "Die Rechnung findest du im Anhang als PDF.\n"
+        "Zahlung erfolgt bei Abholung bzw. Lieferung.\n\n"
+        f"Bis bald,\n{business_name}"
+    )
+    _send(
+        f"Bestellbestätigung #{order.id} — {business_name}",
+        [order.email],
+        body,
+        attachment=(f"Rechnung-{order.id:05d}.pdf", pdf_bytes),
+    )
+
+
+def send_customer_rejection(order, business_name: str) -> None:
+    body = (
+        f"Hallo {order.customer_name},\n\n"
+        f"leider können wir deine Bestellung #{order.id} bei {business_name} nicht wie angefragt "
+        "annehmen (z. B. wegen Verfügbarkeit oder Terminüberschneidung).\n\n"
+        f"Ruf uns gerne an, dann finden wir eine Alternative: {business_name}.\n\n"
+        "Es tut uns leid für die Umstände."
+    )
+    _send(f"Zu deiner Bestellung #{order.id} — {business_name}", [order.email], body)

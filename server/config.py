@@ -1,0 +1,42 @@
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# server/config.py -> server/ -> Repo-Root ("Dons Website")
+SERVER_DIR = Path(__file__).resolve().parent
+SITE_DIR = SERVER_DIR.parent
+
+load_dotenv(SERVER_DIR / ".env")
+
+
+def _bool(name: str, default: str) -> bool:
+    return os.getenv(name, default).strip().lower() in {"1", "true", "yes", "on"}
+
+
+class Config:
+    SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-change-me")
+    SQLALCHEMY_DATABASE_URI = os.getenv(
+        "DATABASE_URL", f"sqlite:///{SERVER_DIR / 'instance' / 'orders.db'}"
+    )
+    SQLALCHEMY_TRACK_MODIFICATIONS = False
+
+    SITE_DIR = SITE_DIR
+    SITE_DOMAIN = os.getenv("SITE_DOMAIN", "dons-cafe-bistro.de")
+
+    TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
+    TELEGRAM_CHEF_CHAT_ID = os.getenv("TELEGRAM_CHEF_CHAT_ID", "")
+
+    SMTP_HOST = os.getenv("SMTP_HOST", "smtp.example.com")
+    SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+    SMTP_USER = os.getenv("SMTP_USER", "")
+    SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+    SMTP_USE_TLS = _bool("SMTP_USE_TLS", "true")
+    SMTP_FROM = os.getenv("SMTP_FROM", "noreply@dons-cafe-bistro.de")
+
+    STORE_NOTIFICATION_EMAIL = os.getenv("STORE_NOTIFICATION_EMAIL", "")
+
+    MIN_ORDER_AMOUNT = float(os.getenv("MIN_ORDER_AMOUNT", "50"))
+    LEAD_TIME_HOURS = int(os.getenv("LEAD_TIME_HOURS", "48"))
+
+    BUSINESS_DATA_FILE = SERVER_DIR / "data" / "business.yaml"

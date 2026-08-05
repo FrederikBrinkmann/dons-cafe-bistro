@@ -1,0 +1,26 @@
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - orders_instance:/app/server/instance
+
+  telegram-bot:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    command: ["python", "-m", "server.telegram_worker"]
+    env_file:
+      - .env
+    volumes:
+      - orders_instance:/app/server/instance
+
+volumes:
+  orders_instance:
