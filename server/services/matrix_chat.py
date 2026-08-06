@@ -13,7 +13,7 @@ import asyncio
 import logging
 
 from flask import current_app
-from nio import AsyncClient, RoomSendError
+from nio import AsyncClient, LoginError, RoomSendError
 
 log = logging.getLogger(__name__)
 
@@ -26,7 +26,7 @@ def is_configured() -> bool:
     cfg = _cfg()
     return bool(
         cfg.get("MATRIX_HOMESERVER")
-        and cfg.get("MATRIX_ACCESS_TOKEN")
+        and cfg.get("MATRIX_PASSWORD")
         and cfg.get("MATRIX_USER_ID")
         and cfg.get("MATRIX_ROOM_ID")
     )
@@ -37,14 +37,29 @@ def chef_user_id() -> str:
 
 
 async def build_client() -> AsyncClient:
-    """Baut einen eingeloggten Client via Access-Token (kein Passwort-Login nötig)."""
+    """Baut einen eingeloggten Client per Benutzername+Passwort (m.login.password).
+
+    matrix.org gibt seit der Umstellung auf den Matrix Authentication Service (MAS)
+    kurzlebige Access-Tokens aus (Präfix "mat_") — ein einmal aus Element kopierter
+    Token wird nach wenigen Stunden ungültig ("M_UNKNOWN_TOKEN"). Deshalb loggt sich
+    der Client bei jedem Aufruf frisch per Passwort ein, statt einen fest in .env
+    hinterlegten Token zu nutzen. Feste MATRIX_DEVICE_ID sorgt dafür, dass dabei
+    immer dasselbe Gerät wiederverwendet wird (kein Wildwuchs an Sessions).
+    """
     cfg = _cfg()
     client = AsyncClient(cfg["MATRIX_HOMESERVER"], cfg["MATRIX_USER_ID"])
-    client.restore_login(
-        user_id=cfg["MATRIX_USER_ID"],
-        device_id=cfg.get("MATRIX_DEVICE_ID", "dons-cafe-server"),
-        access_token=cfg["MATRIX_ACCESS_TOKEN"],
+    response = await client.login_raw(
+        {
+            "type": "m.login.password",
+            "identifier": {"type": "m.id.user", "user": cfg["MATRIX_USER_ID"]},
+            "password": cfg["MATRIX_PASSWORD"],
+            "device_id": cfg.get("MATRIX_DEVICE_ID", "dons-cafe-server"),
+            "initial_device_display_name": "Dons Café Bestell-Bot",
+        }
     )
+    if isinstance(response, LoginError):
+        await client.close()
+        raise RuntimeError(f"Matrix-Login fehlgeschlagen: {response}")
     return client
 
 

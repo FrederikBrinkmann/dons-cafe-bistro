@@ -33,9 +33,10 @@ def _send(subject: str, recipients: list[str], body: str, attachment: tuple[str,
         part.add_header("Content-Disposition", "attachment", filename=filename)
         msg.attach(part)
 
+    server_cls = smtplib.SMTP_SSL if cfg["SMTP_PORT"] == 465 else smtplib.SMTP
     try:
-        with smtplib.SMTP(cfg["SMTP_HOST"], cfg["SMTP_PORT"], timeout=20) as server:
-            if cfg.get("SMTP_USE_TLS", True):
+        with server_cls(cfg["SMTP_HOST"], cfg["SMTP_PORT"], timeout=20) as server:
+            if server_cls is smtplib.SMTP and cfg.get("SMTP_USE_TLS", True):
                 server.starttls()
             server.login(cfg["SMTP_USER"], cfg["SMTP_PASSWORD"])
             server.sendmail(cfg["SMTP_FROM"], recipients, msg.as_string())

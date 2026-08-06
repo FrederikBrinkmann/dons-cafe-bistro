@@ -26,7 +26,7 @@ class Config:
 
     MATRIX_HOMESERVER = os.getenv("MATRIX_HOMESERVER", "https://matrix.org")
     MATRIX_USER_ID = os.getenv("MATRIX_USER_ID", "")  # z. B. "@donscafe-bot:matrix.org"
-    MATRIX_ACCESS_TOKEN = os.getenv("MATRIX_ACCESS_TOKEN", "")
+    MATRIX_PASSWORD = os.getenv("MATRIX_PASSWORD", "")
     MATRIX_DEVICE_ID = os.getenv("MATRIX_DEVICE_ID", "dons-cafe-server")
     MATRIX_ROOM_ID = os.getenv("MATRIX_ROOM_ID", "")  # z. B. "!abcDEF:matrix.org"
     MATRIX_CHEF_USER_ID = os.getenv("MATRIX_CHEF_USER_ID", "")  # z. B. "@chef:matrix.org"

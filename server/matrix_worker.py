@@ -44,7 +44,7 @@ async def run_forever() -> None:
     with app.app_context():
         if not matrix_chat.is_configured():
             log.warning(
-                "Matrix nicht konfiguriert (MATRIX_HOMESERVER/MATRIX_ACCESS_TOKEN/"
+                "Matrix nicht konfiguriert (MATRIX_HOMESERVER/MATRIX_PASSWORD/"
                 "MATRIX_USER_ID/MATRIX_ROOM_ID) — matrix_worker beendet sich, es "
                 "gibt nichts zu tun."
             )

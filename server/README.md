@@ -64,11 +64,14 @@ Danach ist die Website unter `http://127.0.0.1:8000` erreichbar.
 ## Matrix-Bot einrichten
 
 1. **Bot-Account anlegen:** Auf matrix.org (oder einem eigenen Homeserver) einen zweiten Account
-   registrieren, der als Bot dient, z. B. `@donscafe-bot:matrix.org`. → `MATRIX_USER_ID` in `.env`.
-2. **Access-Token besorgen:** Mit dem Bot-Account in Element einloggen, dann
-   Einstellungen → Hilfe & Info → Erweitert → „Access Token ansehen" → Wert kopieren
-   → `.env` als `MATRIX_ACCESS_TOKEN` eintragen. `MATRIX_DEVICE_ID` kann auf dem Default
+   registrieren, der als Bot dient, z. B. `@donscafe-bot:matrix.org`. → `MATRIX_USER_ID` in `.env`,
+   Passwort → `MATRIX_PASSWORD` in `.env`. `MATRIX_DEVICE_ID` kann auf dem Default
    (`dons-cafe-server`) bleiben.
+
+   *Hinweis:* Der Bot loggt sich bei jedem Start per Benutzername+Passwort ein, statt einen
+   kopierten Access-Token zu nutzen — matrix.org gibt seit der Umstellung auf den Matrix
+   Authentication Service (MAS) nur noch kurzlebige Tokens aus (Präfix `mat_`), die nach ein
+   paar Stunden ungültig werden. Ein fest in `.env` hinterlegtes Passwort ist die stabile Variante.
 3. **Raum anlegen:** Einen **unverschlüsselten** Raum erstellen (Verschlüsselung beim Anlegen
    explizit deaktiviert lassen — siehe Hinweis oben) und den Bot-Account hineinladen. Der Bot
    nimmt die Einladung beim nächsten Start von `matrix_worker.py` automatisch an. Die Raum-ID
