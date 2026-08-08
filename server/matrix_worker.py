@@ -96,7 +96,11 @@ async def run_forever() -> None:
         log.info("Matrix-Worker gestartet, warte auf ✅/❌-Reaktionen im Raum %s …", client.user_id)
         saver_task = asyncio.create_task(periodic_offset_save())
         try:
-            await client.sync_forever(timeout=30000, full_state=True)
+            # full_state nur beim allerersten Sync (kein gespeicherter next_batch) anfordern —
+            # sync_forever() reicht full_state sonst bei JEDER Sync-Iteration an den Server
+            # durch, was matrix.org nach kurzer Zeit mit Rate-Limiting/Fehlern quittiert und
+            # den Worker in einer Endlosschleife ohne funktionierenden Sync hängen lässt.
+            await client.sync_forever(timeout=30000, full_state=not next_batch)
         finally:
             saver_task.cancel()
             await client.close()
