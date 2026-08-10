@@ -68,10 +68,10 @@ async def run_forever() -> None:
                 # Emoji an ("✅️" statt "✅") — beim Vergleich entfernen, sonst matcht nichts.
                 key = event.key.replace("️", "")
                 if key in CONFIRM_EMOJI:
-                    await confirm_order(order)
+                    await confirm_order(order, matrix_client=client)
                     log.info("Bestellung #%s per Matrix-Reaktion (%s) bestätigt.", order.id, event.key)
                 elif key in REJECT_EMOJI:
-                    await reject_order(order)
+                    await reject_order(order, matrix_client=client)
                     log.info("Bestellung #%s per Matrix-Reaktion (%s) abgelehnt.", order.id, event.key)
 
         async def on_invite(room, event: InviteMemberEvent) -> None:

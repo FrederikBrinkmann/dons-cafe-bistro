@@ -148,12 +148,16 @@ def create_order(data: dict) -> Order:
     return order
 
 
-async def confirm_order(order: Order) -> bool:
+async def confirm_order(order: Order, matrix_client=None) -> bool:
     """Bestätigt eine Bestellung (idempotent). Gibt False zurück, wenn sie bereits
     bearbeitet war.
 
     ASYNC, weil der einzige Aufrufer der matrix_worker.py ist, der bereits in einem
-    asyncio-Event-Loop läuft (Reaktion des Chefs auf die Bestellnachricht)."""
+    asyncio-Event-Loop läuft (Reaktion des Chefs auf die Bestellnachricht).
+
+    matrix_client: der bereits eingeloggte Dauer-Sync-Client aus matrix_worker.py —
+    MUSS für das Status-Update weitergereicht werden, siehe Hinweis in
+    matrix_chat.send_status_update()."""
     if order.status != "neu":
         return False
     order.status = "bestaetigt"
@@ -171,6 +175,7 @@ async def confirm_order(order: Order) -> bool:
         await matrix_chat.send_status_update(
             order,
             f"✅ Bestellung #{order.id} bestätigt am {order.confirmed_at.strftime('%d.%m.%Y %H:%M')}.",
+            client=matrix_client,
         )
     except Exception:
         log.exception("Matrix-Update für Bestellung #%s fehlgeschlagen.", order.id)
@@ -178,7 +183,7 @@ async def confirm_order(order: Order) -> bool:
     return True
 
 
-async def reject_order(order: Order) -> bool:
+async def reject_order(order: Order, matrix_client=None) -> bool:
     """ASYNC — siehe Hinweis bei confirm_order()."""
     if order.status != "neu":
         return False
@@ -192,7 +197,9 @@ async def reject_order(order: Order) -> bool:
         log.exception("Absage-Mail für Bestellung #%s fehlgeschlagen.", order.id)
 
     try:
-        await matrix_chat.send_status_update(order, f"❌ Bestellung #{order.id} abgelehnt.")
+        await matrix_chat.send_status_update(
+            order, f"❌ Bestellung #{order.id} abgelehnt.", client=matrix_client
+        )
     except Exception:
         log.exception("Matrix-Update für Bestellung #%s fehlgeschlagen.", order.id)
 

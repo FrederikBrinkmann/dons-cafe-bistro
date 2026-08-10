@@ -36,16 +36,22 @@ def chef_user_id() -> str:
     return _cfg().get("MATRIX_CHEF_USER_ID", "")
 
 
-async def build_client() -> AsyncClient:
+async def build_client(device_id: str | None = None) -> AsyncClient:
     """Baut einen eingeloggten Client per Benutzername+Passwort (m.login.password).
 
     matrix.org gibt seit der Umstellung auf den Matrix Authentication Service (MAS)
     kurzlebige Access-Tokens aus (Präfix "mat_") — ein einmal aus Element kopierter
     Token wird nach wenigen Stunden ungültig ("M_UNKNOWN_TOKEN"). Deshalb loggt sich
     der Client bei jedem Aufruf frisch per Passwort ein, statt einen fest in .env
-    hinterlegten Token zu nutzen. Feste MATRIX_DEVICE_ID sorgt dafür, dass dabei
-    immer dasselbe Gerät wiederverwendet wird (kein Wildwuchs an Sessions).
-    """
+    hinterlegten Token zu nutzen.
+
+    WICHTIG: `device_id` MUSS sich von der Device-ID des lang laufenden
+    matrix_worker.py-Sync-Clients unterscheiden, wenn hier — z. B. beim Versenden
+    einer einzelnen Nachricht aus dem Web-Prozess — parallel zum Worker eingeloggt
+    wird. Ein zweiter Login mit DERSELBEN Device-ID invalidiert bei matrix.org/MAS
+    das Access-Token der ersten Session, wodurch der Worker seinen sync_forever()
+    danach dauerhaft mit Auth-Fehlern hängen lässt (deshalb `_ephemeral_device_id()`
+    für alle Einmal-Sends unten)."""
     cfg = _cfg()
     client = AsyncClient(cfg["MATRIX_HOMESERVER"], cfg["MATRIX_USER_ID"])
     response = await client.login_raw(
@@ -53,7 +59,7 @@ async def build_client() -> AsyncClient:
             "type": "m.login.password",
             "identifier": {"type": "m.id.user", "user": cfg["MATRIX_USER_ID"]},
             "password": cfg["MATRIX_PASSWORD"],
-            "device_id": cfg.get("MATRIX_DEVICE_ID", "dons-cafe-server"),
+            "device_id": device_id or cfg.get("MATRIX_DEVICE_ID", "dons-cafe-server"),
             "initial_device_display_name": "Dons Café Bestell-Bot",
         }
     )
@@ -61,6 +67,15 @@ async def build_client() -> AsyncClient:
         await client.close()
         raise RuntimeError(f"Matrix-Login fehlgeschlagen: {response}")
     return client
+
+
+def _ephemeral_device_id() -> str:
+    """Eigene, stabile Device-ID für kurzlebige Sende-und-Schließen-Logins (neue
+    Bestellung an den Chef, Status-Update ohne übergebenen Client) — bewusst
+    verschieden von MATRIX_DEVICE_ID, damit diese Logins nicht die Session des
+    lang laufenden matrix_worker.py-Sync-Clients invalidieren (siehe build_client())."""
+    base = _cfg().get("MATRIX_DEVICE_ID", "dons-cafe-server")
+    return f"{base}-notify"
 
 
 async def _room_send_text(client: AsyncClient, room_id: str, text: str) -> str | None:
@@ -108,7 +123,7 @@ async def _send_order_to_chef_async(order, business_name: str) -> bool:
     if not is_configured():
         return False
     room_id = _cfg()["MATRIX_ROOM_ID"]
-    client = await build_client()
+    client = await build_client(device_id=_ephemeral_device_id())
     try:
         text = _format_order_message(order, business_name)
         event_id = await _room_send_text(client, room_id, text)
@@ -132,16 +147,26 @@ def send_order_to_chef(order, business_name: str) -> bool:
     return asyncio.run(_send_order_to_chef_async(order, business_name))
 
 
-async def send_status_update(order, text: str) -> None:
+async def send_status_update(order, text: str, client: AsyncClient | None = None) -> None:
     """Async — für den Aufruf DIREKT aus dem asyncio-basierten matrix_worker.py
     (services/orders.py:confirm_order/reject_order laufen dort bereits in einem
-    Event-Loop, deshalb hier kein asyncio.run() verwenden)."""
+    Event-Loop, deshalb hier kein asyncio.run() verwenden).
+
+    WICHTIG: Wenn der Aufrufer bereits einen eingeloggten Client hat (der
+    Dauer-Sync-Client aus matrix_worker.py), MUSS der übergeben werden statt
+    hier per build_client() neu einzuloggen. Ein zweiter Login mit derselben
+    MATRIX_DEVICE_ID invalidiert sonst das Access-Token des Dauer-Clients
+    (matrix.org/MAS erlaubt nur ein aktives Token pro Device), wodurch dessen
+    sync_forever()-Loop danach dauerhaft mit Auth-Fehlern hängen bleibt."""
     if not is_configured() or not order.matrix_room_id:
         return
-    client = await build_client()
+    owns_client = client is None
+    if owns_client:
+        client = await build_client(device_id=_ephemeral_device_id())
     try:
         await _room_send_text(client, order.matrix_room_id, text)
     except Exception:
         log.exception("Matrix-Statusupdate für Bestellung #%s fehlgeschlagen.", order.id)
     finally:
-        await client.close()
+        if owns_client:
+            await client.close()
