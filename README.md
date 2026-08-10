@@ -41,7 +41,8 @@ dann nicht (der Bestell-Button ruft `/api/orders` auf, das gibt es nur über das
 ## Noch zu erledigen
 
 1. **Backend live schalten** (siehe `server/README.md`): Matrix-Bot-Account + Access-Token +
-   Raum-ID besorgen, SMTP-Zugangsdaten eintragen, Hosting-Ziel festlegen.
+   Raum-ID ✅ und SMTP-Zugangsdaten ✅ sind eingetragen (Testsetup mit `raum5.tech`, echte
+   Geschäftsdomain folgt noch) — offen bleibt das Hosting-Ziel (Server/VPS, Domain, HTTPS/Reverse-Proxy).
 2. **Markenfonts (Smoothie & Basic Sans):**
    Die Font-Dateien als `assets/fonts/basic-sans.woff2` und `assets/fonts/smoothie.woff2`
    ablegen — sie werden dann automatisch genutzt. Solange sie fehlen, laufen nahe

@@ -98,9 +98,9 @@ Startet zwei Container: `web` (Website + API) und `matrix-bot` (Sync-Prozess), b
 
 ## Offene TODOs vor dem Live-Gang
 
-- [ ] Echten Matrix-Bot-Account (Access-Token, Raum-ID, Chef-ID) in `.env` eintragen (siehe oben).
-- [ ] Echte SMTP-Zugangsdaten eintragen.
-- [ ] `STORE_NOTIFICATION_EMAIL` setzen (Fallback, falls Matrix mal ausfällt).
+- [x] Echten Matrix-Bot-Account (Access-Token, Raum-ID, Chef-ID) in `.env` eintragen (siehe oben).
+- [x] Echte SMTP-Zugangsdaten eintragen (Resend, Domain `raum5.tech` verifiziert — Testsetup, echte Geschäftsdomain folgt noch).
+- [x] `STORE_NOTIFICATION_EMAIL` setzen (Fallback, falls Matrix mal ausfällt).
 - [ ] In `services/invoice.py` den Platzhalter `"[Kleinunternehmerregelung gem. §19 UStG / USt-IdNr — bitte ergänzen]"` durch die echten Steuerangaben ersetzen.
 - [ ] `agb.html` und `impressum.html` (im Repo-Root) juristisch prüfen lassen — beide enthalten bewusst markierte Platzhalter.
 - [ ] Hosting-Ziel festlegen (Server/VPS mit Docker, Domain, HTTPS/Reverse-Proxy — hier noch nicht enthalten).
