@@ -687,7 +687,7 @@
   btnNext.addEventListener('click',function(){if(validate(step)&&step<TOTAL){step++;render(true);}});
   btnBack.addEventListener('click',function(){if(step>1){step--;render(true);}});
 
-  var ORDER_ENDPOINT='/api/orders';
+  var ORDER_ENDPOINT='api/orders';
 
   form.addEventListener('submit',function(e){
     e.preventDefault();clearInvalid();status.style.display='none';

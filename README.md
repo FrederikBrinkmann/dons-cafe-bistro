@@ -27,7 +27,9 @@ Die Website läuft nicht mehr eigenständig als reine Datei, sondern wird vom Ba
 `server/` ausgeliefert (`python -m server.app` bzw. Docker) — siehe `server/README.md`
 für Setup, Matrix-Bot-Einrichtung und Deployment. Zum reinen Ansehen des Designs kann
 `index.html` weiterhin direkt im Browser geöffnet werden, aber Bestellungen funktionieren
-dann nicht (der Bestell-Button ruft `/api/orders` auf, das gibt es nur über das Backend).
+dann nicht (der Bestell-Button ruft `api/orders` relativ zur Website auf, das gibt es nur
+über das Backend). Die Bereitstellung unter einem Unterpfad wie `/dons/` ist in
+`server/README.md` beschrieben.
 
 ## Bestell- & Bestätigungs-Ablauf
 

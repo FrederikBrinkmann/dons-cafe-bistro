@@ -96,6 +96,32 @@ docker compose up --build
 
 Startet zwei Container: `web` (Website + API) und `matrix-bot` (Sync-Prozess), beide teilen sich die SQLite-Datenbank über ein Docker-Volume.
 
+## Reverse-Proxy unter `/dons/`
+
+Die Anwendung selbst bedient weiterhin `/`, `/api/orders` und die übrigen Routen
+ohne Präfix. Der Proxy muss `/dons` auf `/dons/` umleiten und das Präfix vor
+der Weiterleitung entfernen. Der abschließende Schrägstrich ist für relative
+Assets, Rechtsseiten und Bestellungen erforderlich. Beispiel für nginx innerhalb
+des bestehenden HTTPS-Serverblocks (Upstream-Port an die lokale Bindung anpassen):
+
+```nginx
+location = /dons {
+    return 308 /dons/$is_args$args;
+}
+
+location ^~ /dons/ {
+    proxy_pass http://127.0.0.1:8000/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+}
+```
+
+Die Website ist dann unter `https://raum5.tech/dons/` erreichbar; bestehende
+Root-Installationen funktionieren unverändert. Rechtsseiten sind sowohl unter
+`agb.html` und `impressum.html` als auch unter `/agb` und `/impressum` erreichbar,
+jeweils relativ zum Mountpunkt.
+
 ## Offene TODOs vor dem Live-Gang
 
 - [x] Echten Matrix-Bot-Account (Access-Token, Raum-ID, Chef-ID) in `.env` eintragen (siehe oben).
