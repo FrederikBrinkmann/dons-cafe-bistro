@@ -39,6 +39,7 @@ class BasePathTest(unittest.TestCase):
         with self.app.app_context():
             db.session.remove()
             db.drop_all()
+            db.engine.dispose()
 
     def get_page(self, path):
         response = self.client.get(path)
