@@ -115,7 +115,8 @@ Startet zwei Container: `web` (Website + API) und `matrix-bot` (Sync-Prozess), b
   Prüfung auf `.env`/DB-Dateien und Container-Smoke-Test (`/ready`, `/health`).
 - **Nur main:** Das getestete Image wird als Workflow-Artefakt übertragen, nicht neu
   gebaut. Nach Prüfsumme und Image-ID-Prüfung wird ein Kandidat gepusht; dessen
-  Registry-Konfigurationsdigest muss mit der getesteten Image-ID übereinstimmen.
+  Registry-Konfigurationsdigest muss mit dem Konfigurationsdigest aus dem getesteten
+  Archiv übereinstimmen (die Image-ID kann je nach Docker-Image-Store anders sein).
   Erst nach Attestierung und erfolgreicher Provenance-Prüfung werden `:sha-<commit>`
   und `:main` auf diesen Digest gesetzt und geprüft. Ein `candidate-*`-Tag ist kein
   freigegebenes Release. Der freigegebene Digest steht in der Job-Summary.

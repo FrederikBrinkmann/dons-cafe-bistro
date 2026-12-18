@@ -100,7 +100,10 @@ jobs:
           sha256sum --check image.tar.sha256
           docker image load -i image.tar
           test "$(docker image inspect --format '{{.Id}}' dons-test:ci)" = "$(cat image-id)"
+          config_path=$(tar -xOf image.tar manifest.json | jq -er '[.[] | select(.RepoTags | index("dons-test:ci"))] | if length == 1 then .[0].Config else error("Expected one tested image") end')
+          config_hash=$(tar -xOf image.tar "$config_path" | sha256sum | cut -d' ' -f1)
           echo "Transferred tested image ID: $(cat image-id)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Transferred tested image config: sha256:$config_hash" >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -149,7 +152,10 @@ jobs:
             manifest=$(docker buildx imagetools inspect --raw "$IMAGE@$platform_digest")
           fi
           config_digest=$(jq -er '.config.digest' <<<"$manifest")
-          test "$config_digest" = "$(cat "$RUNNER_TEMP/tested-image/image-id")"
+          archive="$RUNNER_TEMP/tested-image/image.tar"
+          config_path=$(tar -xOf "$archive" manifest.json | jq -er '[.[] | select(.RepoTags | index("dons-test:ci"))] | if length == 1 then .[0].Config else error("Expected one tested image") end')
+          tested_config="sha256:$(tar -xOf "$archive" "$config_path" | sha256sum | cut -d' ' -f1)"
+          test "$config_digest" = "$tested_config"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - name: Attest tested candidate
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
