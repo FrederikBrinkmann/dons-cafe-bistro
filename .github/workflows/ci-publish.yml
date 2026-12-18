@@ -47,7 +47,7 @@ jobs:
           pip install -r server/requirements-dev.txt
           python -m pytest server/tests -q
       - name: Build image once
-        run: docker build -f server/Dockerfile -t dons-test:ci .
+        run: docker build --provenance=false -f server/Dockerfile -t dons-test:ci .
       - name: Image contains no secrets or local state
         run: |
           leaked=$(docker run --rm --entrypoint sh dons-test:ci -c \
@@ -138,7 +138,17 @@ jobs:
           docker push "$candidate"
           digest=$(docker buildx imagetools inspect "$candidate" --format '{{json .Manifest}}' | jq -er '.digest')
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          config_digest=$(docker buildx imagetools inspect --raw "$IMAGE@$digest" | jq -er '.config.digest')
+          manifest=$(docker buildx imagetools inspect --raw "$IMAGE@$digest")
+          if jq -e 'has("manifests")' <<<"$manifest" >/dev/null; then
+            os=$(docker image inspect --format '{{.Os}}' dons-test:ci)
+            arch=$(docker image inspect --format '{{.Architecture}}' dons-test:ci)
+            platform_digest=$(jq -er --arg os "$os" --arg arch "$arch" '
+              [.manifests[] | select(.platform.os != "unknown" and .platform.architecture != "unknown")] |
+              if length == 1 and .[0].platform.os == $os and .[0].platform.architecture == $arch
+              then .[0].digest else error("Expected exactly the tested platform") end' <<<"$manifest")
+            manifest=$(docker buildx imagetools inspect --raw "$IMAGE@$platform_digest")
+          fi
+          config_digest=$(jq -er '.config.digest' <<<"$manifest")
           test "$config_digest" = "$(cat "$RUNNER_TEMP/tested-image/image-id")"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - name: Attest tested candidate
