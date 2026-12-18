@@ -61,6 +61,17 @@ python -m server.matrix_worker
 
 Danach ist die Website unter `http://127.0.0.1:8000` erreichbar.
 
+### SQLite-Bestellnummern
+
+Neu angelegte SQLite-Datenbanken verwenden für `orders.id` ausdrücklich
+`AUTOINCREMENT`, damit gelöschte IDs nicht wiederverwendet werden. Das ist besonders
+wichtig für ältere PDF-Rechnungsnummern im Format `RE-{order.id:05d}`.
+`db.create_all()` migriert vorhandene Tabellen **nicht**: Eine bestehende Datenbank
+ohne `AUTOINCREMENT` muss vor einem Löschen von Bestellungen separat nach überprüftem
+Backup und mit Erhalt der bisherigen höchsten Nummer migriert werden. Tabellen nicht
+einfach neu anlegen oder `sqlite_sequence` zurücksetzen. Externe Rechnungsnummern
+müssen unabhängig davon durch den Rechnungssteller verwaltet werden.
+
 ## Matrix-Bot einrichten
 
 1. **Bot-Account anlegen:** Auf matrix.org (oder einem eigenen Homeserver) einen zweiten Account

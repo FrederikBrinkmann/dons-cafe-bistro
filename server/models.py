@@ -5,6 +5,7 @@ from .extensions import db
 
 class Order(db.Model):
     __tablename__ = "orders"
+    __table_args__ = {"sqlite_autoincrement": True}
 
     id = db.Column(db.Integer, primary_key=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
