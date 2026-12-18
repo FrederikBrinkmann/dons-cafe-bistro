@@ -106,3 +106,17 @@ Startet zwei Container: `web` (Website + API) und `matrix-bot` (Sync-Prozess), b
 - [ ] Hosting-Ziel festlegen (Server/VPS mit Docker, Domain, HTTPS/Reverse-Proxy — hier noch nicht enthalten).
 - [ ] `SECRET_KEY` in Produktion auf einen zufälligen Wert setzen.
 - [ ] Optional: serverseitige Preisvalidierung gegen eine Menükarte einbauen (aktuell werden die vom Frontend gesendeten Preise übernommen — der Chef sieht die Bestellung aber vor jeder Bestätigung in Matrix und kann bei Unstimmigkeiten ablehnen/anrufen).
+
+## Image-Auslieferung (CI → GHCR)
+
+`.github/workflows/ci-publish.yml`:
+
+- **PR & main:** Tests, Image-Build, Prüfung, dass keine `.env`/DB-Dateien im Image liegen, Container-Smoke-Test (`/ready`, `/health`).
+- **Nur main (nach grünem Test):** Push nach `ghcr.io/frederikbrinkmann/dons-cafe-bistro:sha-<commit>` (+ `:main`) und signierte GitHub-Build-Provenance (Attestation) für den Image-Digest. Der Digest steht in der Job-Summary.
+
+Der Server soll ausschließlich per Digest pullen (`image@sha256:…`) und vorher
+`gh attestation verify oci://ghcr.io/frederikbrinkmann/dons-cafe-bistro@sha256:… --repo FrederikBrinkmann/dons-cafe-bistro` ausführen. Geheimnisse (`.env`) liegen nur auf dem Server, nie im Image.
+
+Health-Contract: `GET /health` = Liveness, `GET /ready` = Readiness (DB + Website-Dateien; 503 sonst). Das Image hat einen `HEALTHCHECK` auf `/ready`.
+
+**Noch offen (extern, nicht Teil dieses Repos):** Der Server-seitige Pull/Deploy-Mechanismus (z. B. Timer, der den neuen Digest verifiziert, pullt und per `docker compose` neu startet) ist nicht eingerichtet. Außerdem war `/dons/` bisher ein bekanntes 404; DNS/Reverse-Proxy müssen `/dons/` auf Port 8000 weiterleiten und das Präfix entfernen (strip prefix). Die Seite nutzt relative URLs (inkl. `api/orders`), daher funktioniert sie unter `/dons/` (mit Slash) und unter `/`.
