@@ -44,3 +44,8 @@ class Config:
     LEAD_TIME_HOURS = int(os.getenv("LEAD_TIME_HOURS", "48"))
 
     BUSINESS_DATA_FILE = SERVER_DIR / "data" / "business.yaml"
+
+    XRECHNUNG_USER = os.getenv("XRECHNUNG_USER", "")
+    XRECHNUNG_PASSWORD = os.getenv("XRECHNUNG_PASSWORD", "")
+    XRECHNUNG_VALIDATOR_JAR = os.getenv("XRECHNUNG_VALIDATOR_JAR", "")
+    XRECHNUNG_SCENARIOS = os.getenv("XRECHNUNG_SCENARIOS", "")

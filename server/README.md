@@ -111,8 +111,14 @@ Startet zwei Container: `web` (Website + API) und `matrix-bot` (Sync-Prozess), b
 
 `.github/workflows/ci-publish.yml`:
 
-- **PR & main:** Tests, Image-Build, Prüfung, dass keine `.env`/DB-Dateien im Image liegen, Container-Smoke-Test (`/ready`, `/health`).
-- **Nur main (nach grünem Test):** Push nach `ghcr.io/frederikbrinkmann/dons-cafe-bistro:sha-<commit>` (+ `:main`) und signierte GitHub-Build-Provenance (Attestation) für den Image-Digest. Der Digest steht in der Job-Summary.
+- **PR & main:** Tests inklusive KoSIT mit synthetischen Daten, ein Image-Build,
+  Prüfung auf `.env`/DB-Dateien und Container-Smoke-Test (`/ready`, `/health`).
+- **Nur main:** Das getestete Image wird als Workflow-Artefakt übertragen, nicht neu
+  gebaut. Nach Prüfsumme und Image-ID-Prüfung wird ein Kandidat gepusht; dessen
+  Registry-Konfigurationsdigest muss mit der getesteten Image-ID übereinstimmen.
+  Erst nach Attestierung und erfolgreicher Provenance-Prüfung werden `:sha-<commit>`
+  und `:main` auf diesen Digest gesetzt und geprüft. Ein `candidate-*`-Tag ist kein
+  freigegebenes Release. Der freigegebene Digest steht in der Job-Summary.
 
 Der Server soll ausschließlich per Digest pullen (`image@sha256:…`) und vorher
 `gh attestation verify oci://ghcr.io/frederikbrinkmann/dons-cafe-bistro@sha256:… --repo FrederikBrinkmann/dons-cafe-bistro` ausführen. Geheimnisse (`.env`) liegen nur auf dem Server, nie im Image.
@@ -120,3 +126,56 @@ Der Server soll ausschließlich per Digest pullen (`image@sha256:…`) und vorhe
 Health-Contract: `GET /health` = Liveness, `GET /ready` = Readiness (DB + Website-Dateien; 503 sonst). Das Image hat einen `HEALTHCHECK` auf `/ready`.
 
 **Noch offen (extern, nicht Teil dieses Repos):** Der Server-seitige Pull/Deploy-Mechanismus (z. B. Timer, der den neuen Digest verifiziert, pullt und per `docker compose` neu startet) ist nicht eingerichtet. Außerdem war `/dons/` bisher ein bekanntes 404; DNS/Reverse-Proxy müssen `/dons/` auf Port 8000 weiterleiten und das Präfix entfernen (strip prefix). Die Seite nutzt relative URLs (inkl. `api/orders`), daher funktioniert sie unter `/dons/` (mit Slash) und unter `/`.
+
+## Separater XRechnung-Export
+
+`/xrechnung/` ist ein getrenntes Formular für den Betrieb; es erstellt weder Bestellungen
+noch sendet es E-Mails und übernimmt keine Daten aus Bestellungen. Eine bestätigte Anfrage
+oder eine geschätzte Summe ist keine ausreichende Grundlage für eine Rechnung. Nur nach
+Feststellung der tatsächlich vereinbarten Leistung und Rechnungsdaten manuell ausfüllen.
+Die bestehende PDF-Bestätigung und der Matrix-Ablauf bleiben unverändert; die PDF enthält
+weiterhin den gekennzeichneten Steuerplatzhalter und ist separat fachlich zu prüfen.
+
+Der Export ist standardmäßig deaktiviert. Zur gezielten Inbetriebnahme:
+
+1. Ausschließlich hinter HTTPS und zusätzlicher betrieblicher Zugriffsbeschränkung
+   (z. B. VPN bzw. authentifizierter Proxy mit Rate-Limit) betreiben. Basic Auth allein
+   schützt nicht ausreichend vor Passwortangriffen; niemals über unverschlüsseltes HTTP
+   verwenden. Den Zugang nur Berechtigten geben.
+2. `XRECHNUNG_USER` und ein zufälliges `XRECHNUNG_PASSWORD` (mindestens 24 Zeichen)
+   als serverseitige Secrets setzen. Nicht in Git oder Chat ablegen.
+3. KoSIT Validator **1.6.3** und XRechnung-Konfiguration **2026-08-31** (XRechnung
+   **3.0.2**, CEN-Regeln **1.3.16**) von den offiziellen Releases beziehen,
+   SHA-256 prüfen und nur lesbar in den Web-Container mounten:
+   [Validator](https://github.com/itplr-kosit/validator/releases/tag/v1.6.3)
+   `validator-1.6.3-standalone.jar`:
+   `799e64befca97d4080e03608c80b85dd5a5ecc5f4ae4f35d1116ec2855b9a7c9`;
+   [Konfiguration](https://github.com/itplr-kosit/validator-configuration-xrechnung/releases/tag/v2026-08-31)
+   `xrechnung-3.0.2-validator-configuration-2026-08-31.zip`:
+   `2530cd107c414511c5d0462ec10f886910395abfca820db82e83d70bf01221a8`.
+   ZIP entpacken; `XRECHNUNG_VALIDATOR_JAR` auf die JAR-Datei und
+   `XRECHNUNG_SCENARIOS` auf die darin enthaltene `scenarios.xml` setzen. Das
+   Image enthält eine Java-Laufzeit, aber keine KoSIT-Dateien. Die KoSIT-Dateien müssen
+   vom nichtprivilegierten App-Benutzer lesbar sein. Releases regelmäßig auf Aktualität
+   prüfen und Aktualisierungen erneut testen.
+4. Die notwendigen tatsächlichen Geschäfts- und Rechnungsdaten vom Rechnungssteller
+   bereitstellen lassen; insbesondere Rechnungsnummer, Steuerkennung, Steuersätze und
+   Käuferreferenz werden nicht erfunden. Bei Angabe einer Steuernummer statt einer
+   USt-ID ist zusätzlich eine tatsächliche Verkäuferkennung (BT-29) erforderlich.
+   Unterstützt sind ausschließlich inländische
+   EUR-Rechnungen mit Überweisung, Stückpositionen und positivem Umsatzsteuersatz
+   (Kategorie S). Befreiungen, Kleinunternehmer und andere Fälle benötigen eine andere
+   Lösung. Das Formular begrenzt sich bewusst auf diesen Teilbereich.
+
+Die XML-Datei wird nur bei erfolgreicher lokaler KoSIT-Prüfung heruntergeladen. Die
+technische Prüfung bestätigt weder tatsächliche Geschäftsangaben noch steuerliche oder
+rechtliche Richtigkeit. Temporäre Prüfdateien liegen während der Prüfung in einem
+privaten temporären Verzeichnis des Web-Prozesses und werden danach entfernt; darauf
+achten, dass der temporäre Speicher ausreichend geschützt ist. Kein Schema- oder
+Datenbank-Migrationsschritt ist erforderlich. Um das Feature zu deaktivieren, Zugang
+oder Validator-Konfiguration entfernen und den Web-Prozess neu starten.
+
+Für den isolierten Test der offiziellen Prüfung `KOSIT_TEST_JAR` und
+`KOSIT_TEST_SCENARIOS` auf diese lokalen Dateien setzen und
+`python -m pytest server/tests/test_xrechnung.py -q` ausführen. Ohne die Variablen
+werden die KoSIT-Integrationstests als übersprungen angezeigt.

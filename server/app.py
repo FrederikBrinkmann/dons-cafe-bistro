@@ -8,6 +8,7 @@ from .config import Config
 from .extensions import db
 from .routes.api import api_bp
 from .routes.site import site_bp
+from .routes.xrechnung import xrechnung_bp
 
 
 def _load_business_info(path: Path) -> dict:
@@ -35,6 +36,7 @@ def create_app(config_class: type = Config) -> Flask:
 
     app.register_blueprint(site_bp)
     app.register_blueprint(api_bp)
+    app.register_blueprint(xrechnung_bp)
 
     with app.app_context():
         db.create_all()

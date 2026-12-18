@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>XRechnung erstellen</title>
+  <style>
+    body{font:16px/1.5 system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem;color:#222}
+    fieldset{margin:1rem 0;padding:1rem;border:1px solid #777} label{display:block;margin:.7rem 0}
+    input,select{display:block;box-sizing:border-box;width:100%;padding:.5rem;font:inherit}
+    button{padding:.7rem;font:inherit;cursor:pointer} .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:0 1rem}
+    #errors{color:#a00;white-space:pre-wrap} .line{border-top:1px solid #aaa}
+  </style>
+</head>
+<body>
+<h1>XRechnung erstellen</h1>
+<p>Nur für bereits vereinbarte und zur Rechnung freigegebene Leistungen. Dieses Formular übernimmt keine Bestellungen und verschickt keine Rechnungen. Alle Angaben sind erforderlich und müssen vom Rechnungssteller geprüft werden.</p>
+<p>Unterstützt: Deutschland, EUR, Überweisung, Stück und positive Umsatzsteuersätze (Kategorie S). Andere Fälle, insbesondere Steuerbefreiungen oder Kleinunternehmerregelung, sind hier nicht unterstützt. Der Nettopreis wird je Stück angegeben. Eine technische KoSIT-Prüfung ersetzt keine steuerliche oder rechtliche Prüfung.</p>
+<form id="invoice">
+  <fieldset><legend>Rechnung</legend><div class="grid">
+    <label>Rechnungsnummer (eindeutig und vom Rechnungssteller vergeben)<input name="invoice_id" required maxlength="200"></label>
+    <label>Rechnungsdatum<input type="date" name="issue_date" required></label>
+    <label>Fälligkeitsdatum<input type="date" name="due_date" required></label>
+    <label>Leistungsdatum<input type="date" name="delivery_date" required></label>
+    <label>Käuferreferenz / ggf. Leitweg-ID (beim Käufer erfragen)<input name="buyer_reference" required maxlength="200"></label>
+  </div></fieldset>
+  <fieldset><legend>Rechnungssteller</legend><div class="grid">
+    <label>Rechtlicher Name<input name="seller_name" required maxlength="200"></label>
+    <label>Straße und Hausnummer<input name="seller_street" required maxlength="200"></label>
+    <label>PLZ<input name="seller_postcode" required maxlength="5"></label>
+    <label>Ort<input name="seller_city" required maxlength="200"></label>
+    <label>Elektronische Adresse (E-Mail)<input type="email" name="seller_email" required maxlength="200"></label>
+    <label>Kontaktname<input name="seller_contact" required maxlength="200"></label>
+    <label>Kontakttelefon<input name="seller_phone" required maxlength="200"></label>
+    <label>Steuerkennung<select name="seller_tax_id_type" required><option value="">Bitte auswählen</option><option value="VAT">Umsatzsteuer-ID</option><option value="FC">Steuernummer</option></select></label>
+    <label>Umsatzsteuer-ID oder Steuernummer<input name="seller_tax_id" required maxlength="200"></label>
+    <label>Verkäuferkennung (BT-29, erforderlich bei Steuernummer ohne USt-ID)<input name="seller_id" maxlength="200"></label>
+    <label>IBAN für Überweisung<input name="iban" required maxlength="40"></label>
+  </div></fieldset>
+  <fieldset><legend>Rechnungsempfänger</legend><div class="grid">
+    <label>Rechtlicher Name<input name="buyer_name" required maxlength="200"></label>
+    <label>Straße und Hausnummer<input name="buyer_street" required maxlength="200"></label>
+    <label>PLZ<input name="buyer_postcode" required maxlength="5"></label>
+    <label>Ort<input name="buyer_city" required maxlength="200"></label>
+    <label>Elektronische Adresse (E-Mail)<input type="email" name="buyer_email" required maxlength="200"></label>
+  </div></fieldset>
+  <fieldset><legend>Positionen</legend><div id="lines"></div>
+    <button type="button" id="add">Position hinzufügen</button>
+  </fieldset>
+  <p id="errors" role="alert"></p>
+  <button type="submit">Prüfen und XML herunterladen</button>
+</form>
+<template id="line-template">
+  <div class="line"><div class="grid">
+    <label>Bezeichnung<input name="name" required maxlength="200"></label>
+    <label>Menge in Stück (max. 3 Nachkommastellen)<input name="quantity" required inputmode="decimal" placeholder="z. B. 2"></label>
+    <label>Nettopreis in EUR pro Stück<input name="price" required inputmode="decimal" placeholder="z. B. 12.50"></label>
+    <label>Umsatzsteuersatz in %<input name="rate" required inputmode="decimal" placeholder="z. B. 19"></label>
+  </div><button type="button" class="remove">Position entfernen</button></div>
+</template>
+<script>
+const form = document.querySelector('#invoice'), lines = document.querySelector('#lines'), errors = document.querySelector('#errors');
+function addLine() {
+  if (lines.children.length >= 30) return;
+  const line = document.querySelector('#line-template').content.firstElementChild.cloneNode(true);
+  line.querySelector('.remove').onclick = () => { if (lines.children.length > 1) line.remove(); };
+  lines.append(line);
+}
+document.querySelector('#add').onclick = addLine;
+addLine();
+form.onsubmit = async event => {
+  event.preventDefault();
+  errors.textContent = '';
+  const data = Object.fromEntries(new FormData(form));
+  data.lines = Array.from(lines.children, line => Object.fromEntries(Array.from(line.querySelectorAll('input'), input => [input.name, input.value])));
+  try {
+    const response = await fetch('export', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)});
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      errors.textContent = Object.entries(body.errors || {form:'Export fehlgeschlagen. Bitte erneut anmelden und Eingaben prüfen.'}).map(([field, message]) => `${field}: ${message}`).join('\n');
+      return;
+    }
+    const url = URL.createObjectURL(await response.blob()), link = document.createElement('a');
+    link.href = url; link.download = 'xrechnung.xml'; link.click(); URL.revokeObjectURL(url);
+    errors.textContent = 'Die XML-Datei wurde von KoSIT technisch akzeptiert. Steuerliche und rechtliche Richtigkeit muss separat geprüft werden.';
+  } catch (_) { errors.textContent = 'Der Export ist fehlgeschlagen. Es wurde keine Rechnung heruntergeladen.'; }
+};
+</script>
+</body>
+</html>
