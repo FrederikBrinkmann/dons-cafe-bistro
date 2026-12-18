@@ -1,0 +1,102 @@
+name: ci-publish
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/frederikbrinkmann/dons-cafe-bistro
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: server/requirements-dev.txt
+
+      - name: Unit tests
+        run: |
+          pip install -r server/requirements-dev.txt
+          python -m pytest server/tests -q
+
+      - name: Build image (no push)
+        run: docker build -f server/Dockerfile -t dons-test .
+
+      - name: Image contains no secrets or local state
+        run: |
+          leaked=$(docker run --rm --entrypoint sh dons-test -c \
+            'find /app -name ".env" -o -name ".env.*" ! -name ".env.example" -o -name "*.db" -o -name "*.sqlite3" -o -name ".git" | head')
+          if [ -n "$leaked" ]; then echo "Unexpected files in image:"; echo "$leaked"; exit 1; fi
+
+      - name: Container smoke test (/health, /ready)
+        run: |
+          docker run -d --name dons -p 8000:8000 \
+            -e SECRET_KEY=ci-only-not-a-secret dons-test
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8000/ready && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8000/health
+          curl -fsS -o /dev/null http://127.0.0.1:8000/
+          docker logs dons
+
+  publish:
+    # Nur nach erfolgreichem Build/Test auf main, nie für Pull Requests.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build-test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile
+          push: true
+          provenance: false
+          tags: |
+            ${{ env.IMAGE }}:sha-${{ github.sha }}
+            ${{ env.IMAGE }}:main
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: Summary
+        run: |
+          echo "Deploy by digest: ${IMAGE}@${{ steps.push.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"
