@@ -87,6 +87,32 @@ Danach ist die Website unter `http://127.0.0.1:8000` erreichbar.
 
 `.env` mit den Zugangsdaten eures Mail-Providers befüllen (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`). Ohne `SMTP_USER` wird der Mailversand übersprungen (nur geloggt), die Website funktioniert aber weiter.
 
+## Private Bestellmetriken
+
+`GET /internal/order-metrics` liefert ausschließlich aggregierte Prometheus-Gauges:
+aktuelle Bestellungen nach Status (`neu`, `bestaetigt`, `abgelehnt`, `other`),
+Anzahlen in den letzten 1/7/30 Tagen und feste EUR-Buckets der Bestellschätzung.
+`abgelehnt` bedeutet keine fehlgeschlagene E-Mail oder fehlgeschlagene Zahlung;
+solche Fehler und Zahlungen werden nicht erfasst. `total_estimate` ist ein vom
+Client übermittelter Schätzwert, **kein Umsatz**. Metriken können bei kleinen
+Gruppen Rückschlüsse ermöglichen und sind deshalb nicht öffentlich.
+
+Standardmäßig ist der Endpoint deaktiviert (503). Für einen privaten Prometheus-
+Collector `ORDER_METRICS_TOKEN_FILE` auf eine für den Webprozess lesbare Secret-Datei
+mit mindestens 32 zufälligen ASCII-Zeichen setzen und bei jedem Scrape
+`Authorization: Bearer <Token>` senden. Token nie in Git oder Dashboard-JSON
+eintragen. Der Endpoint muss zusätzlich per privatem Netzwerk/Proxy isoliert und am
+öffentlichen `/dons/`-Proxy gesperrt werden; bei hostübergreifender Übertragung TLS
+und Zugriffsbeschränkung verwenden. Grafana liest nur Prometheus, niemals die
+Bestelldatenbank. Die tatsächliche Netzwerk- und Secret-Konfiguration übernimmt der
+Monitoring-Betreiber. Ein fehlender/ungültiger Token oder ein Datenbankfehler führt
+nicht zu scheinbar erfolgreichen Nullwerten. Kein Schema- oder Datenbankupdate nötig.
+Das Dashboard `monitoring/dons-orders-dashboard.json` kann nach sicherer Einrichtung
+des privaten Scrapes in Grafana importiert und mit der Prometheus-Datenquelle verbunden
+werden; es ist nicht automatisch bereitgestellt. Es nimmt einen einzelnen gemeinsamen
+Bestellbestand und den Prometheus-Jobnamen `dons-orders` an; `up` zeigt nur Scrape-,
+nicht E-Mail- oder Zahlungsfehler.
+
 ## Docker
 
 ```bash

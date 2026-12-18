@@ -1,0 +1,70 @@
+{
+  "uid": "dons-order-overview",
+  "title": "Don's — Bestellübersicht",
+  "tags": ["dons", "orders"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "1m",
+  "time": {"from": "now-7d", "to": "now"},
+  "templating": {
+    "list": [{
+      "name": "datasource",
+      "label": "Prometheus",
+      "type": "datasource",
+      "query": "prometheus",
+      "refresh": 1
+    }]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Aktuelle Bestellungen nach Status",
+      "description": "Abgelehnt bedeutet nicht Zahlungs- oder Versandfehler.",
+      "type": "stat",
+      "datasource": {"type": "prometheus", "uid": "$datasource"},
+      "gridPos": {"h": 7, "w": 12, "x": 0, "y": 0},
+      "targets": [{"refId": "A", "expr": "max by (status) (dons_orders_by_status)", "instant": true, "legendFormat": "{{status}}"}],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "textMode": "value_and_name"}
+    },
+    {
+      "id": 2,
+      "title": "Eingänge in rollierenden Zeiträumen",
+      "description": "Zeiträume überlappen sich und dürfen nicht addiert werden.",
+      "type": "stat",
+      "datasource": {"type": "prometheus", "uid": "$datasource"},
+      "gridPos": {"h": 7, "w": 12, "x": 12, "y": 0},
+      "targets": [{"refId": "A", "expr": "max by (period) (dons_orders_created)", "instant": true, "legendFormat": "{{period}}"}],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "textMode": "value_and_name"}
+    },
+    {
+      "id": 3,
+      "title": "Bestellungen nach geschätztem Wert in EUR",
+      "description": "Ungeprüfte Kundenschätzung, kein Umsatz und keine Zahlung. Invalid umfasst negative und extrem große Werte.",
+      "type": "stat",
+      "datasource": {"type": "prometheus", "uid": "$datasource"},
+      "gridPos": {"h": 7, "w": 24, "x": 0, "y": 7},
+      "targets": [{"refId": "A", "expr": "max by (range_eur) (dons_orders_estimate_bucket)", "instant": true, "legendFormat": "{{range_eur}}"}],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "textMode": "value_and_name"}
+    },
+    {
+      "id": 4,
+      "title": "Bestellstatus im Verlauf",
+      "type": "timeseries",
+      "datasource": {"type": "prometheus", "uid": "$datasource"},
+      "gridPos": {"h": 9, "w": 24, "x": 0, "y": 14},
+      "targets": [{"refId": "A", "expr": "max by (status) (dons_orders_by_status)", "legendFormat": "{{status}}"}],
+      "fieldConfig": {"defaults": {"min": 0, "decimals": 0}, "overrides": []}
+    },
+    {
+      "id": 5,
+      "title": "Prometheus-Scrape erreichbar",
+      "description": "Job dons-orders: 1 = Scrape erfolgreich, 0 = fehlgeschlagen. Keine Daten bedeutet u. a. fehlende Scrape-Konfiguration; dies sind keine E-Mail- oder Zahlungsfehler.",
+      "type": "stat",
+      "datasource": {"type": "prometheus", "uid": "$datasource"},
+      "gridPos": {"h": 6, "w": 24, "x": 0, "y": 23},
+      "targets": [{"refId": "A", "expr": "min(up{job=\"dons-orders\"})", "instant": true, "legendFormat": "Scrape"}],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "textMode": "value_and_name"}
+    }
+  ]
+}

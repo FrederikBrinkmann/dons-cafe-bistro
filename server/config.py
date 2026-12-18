@@ -40,6 +40,7 @@ class Config:
 
     STORE_NOTIFICATION_EMAIL = os.getenv("STORE_NOTIFICATION_EMAIL", "")
 
+    ORDER_METRICS_TOKEN_FILE = os.getenv("ORDER_METRICS_TOKEN_FILE", "")
     MIN_ORDER_AMOUNT = float(os.getenv("MIN_ORDER_AMOUNT", "50"))
     LEAD_TIME_HOURS = int(os.getenv("LEAD_TIME_HOURS", "48"))
 
