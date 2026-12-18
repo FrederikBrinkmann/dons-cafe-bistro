@@ -1,11 +1,14 @@
 import hmac
 import io
 from functools import wraps
+from xml.etree import ElementTree as ET
 
 from flask import Blueprint, current_app, jsonify, render_template, request, send_file
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from ..services.xrechnung import InvoiceValidationError, ValidatorUnavailable, build_invoice, validate_official
+from ..services.xrechnung import CAC, CBC, InvoiceValidationError, ValidatorUnavailable, build_invoice, validate_official
+from ..extensions import db
+from ..models import Order
 
 xrechnung_bp = Blueprint("xrechnung", __name__, url_prefix="/xrechnung")
 
@@ -37,6 +40,28 @@ def form():
     return render_template("xrechnung.html")
 
 
+@xrechnung_bp.post("/draft")
+@operator_only
+def draft():
+    if not request.is_json or request.content_length is None or request.content_length > 1024:
+        return jsonify({"error": "Bitte eine gültige Bestellnummer eingeben."}), 400
+    data = request.get_json(silent=True)
+    order_id = data.get("order_id") if isinstance(data, dict) else None
+    if not isinstance(order_id, str) or not order_id.isascii() or not order_id.isdigit() or len(order_id) > 9 or int(order_id) < 1:
+        return jsonify({"error": "Bitte eine gültige Bestellnummer eingeben."}), 400
+    order = db.session.get(Order, int(order_id))
+    if order is None or order.status != "bestaetigt":
+        return jsonify({"error": "Keine bestätigte Bestellung unter dieser Nummer gefunden."}), 404
+    items = order.items()
+    if not isinstance(items, list) or not 1 <= len(items) <= 30 or not all(isinstance(item, dict) for item in items):
+        return jsonify({"error": "Die Bestellpositionen können nicht übernommen werden. Bitte manuell eingeben."}), 400
+    return jsonify({
+        "buyer_name": order.customer_name,
+        "lines": [{"name": str(item.get("name") or ""), "quantity": str(item.get("qty") or "")}
+                  for item in items],
+    })
+
+
 @xrechnung_bp.post("/export")
 @operator_only
 def export():
@@ -54,3 +79,24 @@ def export():
         return jsonify({"errors": {"form": str(exc)}}), 503
     return send_file(io.BytesIO(xml), mimetype="application/xml", as_attachment=True,
                      download_name="xrechnung.xml", max_age=0)
+
+
+@xrechnung_bp.post("/preview")
+@operator_only
+def preview():
+    if not request.is_json or request.content_length is None or request.content_length > 65536:
+        return jsonify({"errors": {"form": "Bitte das Rechnungsformular verwenden."}}), 400
+    try:
+        root = ET.fromstring(build_invoice(request.get_json(silent=True), require_review=False))
+    except InvoiceValidationError as exc:
+        return jsonify({"errors": exc.errors}), 400
+    ns = {"cac": CAC, "cbc": CBC}
+    return jsonify({
+        "net": root.findtext("cac:LegalMonetaryTotal/cbc:TaxExclusiveAmount", namespaces=ns),
+        "tax": root.findtext("cac:TaxTotal/cbc:TaxAmount", namespaces=ns),
+        "gross": root.findtext("cac:LegalMonetaryTotal/cbc:PayableAmount", namespaces=ns),
+        "taxes": [{"rate": item.findtext("cac:TaxCategory/cbc:Percent", namespaces=ns),
+                   "net": item.findtext("cbc:TaxableAmount", namespaces=ns),
+                   "tax": item.findtext("cbc:TaxAmount", namespaces=ns)}
+                  for item in root.findall("cac:TaxTotal/cac:TaxSubtotal", ns)],
+    })

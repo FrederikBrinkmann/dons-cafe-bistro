@@ -1,5 +1,6 @@
 import os
 import base64
+import json
 from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
@@ -7,11 +8,14 @@ import pytest
 
 from server.app import create_app
 from server.config import Config
+from server.extensions import db
+from server.models import Order
 from server.services.xrechnung import InvoiceValidationError, ValidatorUnavailable, build_invoice, validate_official
 
 
 def sample():
     return {
+        "reviewed": True, "reviewed_total": "5.53",
         "invoice_id": "TEST-2026-001", "issue_date": "2026-12-01",
         "due_date": "2026-12-15", "delivery_date": "2026-12-01",
         "buyer_reference": "TEST-REFERENCE",
@@ -37,6 +41,22 @@ def test_missing_fields_and_invalid_numbers_are_field_errors():
     with pytest.raises(InvoiceValidationError) as exc:
         build_invoice(data)
     assert {"buyer_reference", "iban", "lines.0.price"} <= exc.value.errors.keys()
+
+
+def test_review_is_required():
+    data = sample()
+    data["reviewed"] = False
+    with pytest.raises(InvoiceValidationError) as exc:
+        build_invoice(data)
+    assert "reviewed" in exc.value.errors
+
+
+def test_stale_reviewed_total_rejected():
+    data = sample()
+    data["reviewed_total"] = "0.00"
+    with pytest.raises(InvoiceValidationError) as exc:
+        build_invoice(data)
+    assert "reviewed_total" in exc.value.errors
 
 
 @pytest.mark.parametrize("value", ["-1", "0", "1.0001", "Infinity"])
@@ -73,7 +93,7 @@ def test_decimal_rounding_and_tax_breakdown():
     assert root.findtext("cac:LegalMonetaryTotal/cbc:PayableAmount", namespaces=ns) == "5.53"
     data = sample()
     data["lines"][0].update(quantity="0.5", price="0.01")
-    root = ET.fromstring(build_invoice(data))
+    root = ET.fromstring(build_invoice(data, require_review=False))
     assert root.findtext("cac:InvoiceLine/cbc:LineExtensionAmount", namespaces=ns) == "0.01"
 
 
@@ -92,6 +112,40 @@ def operator_client():
 def _auth():
     token = base64.b64encode(b"operator:only-a-synthetic-test-password").decode()
     return {"Authorization": f"Basic {token}"}
+
+
+def test_preview_shows_server_calculated_totals(operator_client):
+    response = operator_client.post("/xrechnung/preview", json=sample(), headers=_auth())
+    assert response.status_code == 200
+    assert response.json["gross"] == "5.53"
+    assert response.json["taxes"] == [
+        {"rate": "7", "net": "5.00", "tax": "0.35"},
+        {"rate": "19", "net": "0.15", "tax": "0.03"},
+    ]
+
+
+def test_confirmed_order_draft_excludes_unreviewed_invoice_facts(operator_client):
+    with operator_client.application.app_context():
+        order = Order(customer_name="Synthetic buyer", email="buyer@example.org",
+                      method="Abholung", pickup_date="2030-01-01", items_json=json.dumps([
+                          {"name": "Synthetic item", "qty": 2, "unit_price": 99.0},
+                          {"name": "On request", "qty": 1, "unit_price": None}]),
+                      total_estimate=198.0, delivery_fee=50.0, agb_accepted=True,
+                      status="bestaetigt")
+        db.session.add(order)
+        db.session.commit()
+        order_id = str(order.id)
+    assert operator_client.post("/xrechnung/draft", json={"order_id": order_id}).status_code == 401
+    response = operator_client.post("/xrechnung/draft", json={"order_id": order_id}, headers=_auth())
+    assert response.status_code == 200
+    assert response.json == {"buyer_name": "Synthetic buyer",
+                             "lines": [{"name": "Synthetic item", "quantity": "2"},
+                                       {"name": "On request", "quantity": "1"}]}
+    assert response.headers["Cache-Control"] == "no-store"
+    with operator_client.application.app_context():
+        db.session.get(Order, int(order_id)).status = "neu"
+        db.session.commit()
+    assert operator_client.post("/xrechnung/draft", json={"order_id": order_id}, headers=_auth()).status_code == 404
 
 
 def test_operator_auth_and_fail_closed_validator(operator_client):
@@ -148,6 +202,7 @@ def test_official_validator_accepts_synthetic_invoice():
         tax_number.update(seller_tax_id_type="FC", seller_tax_id="12/345/67890",
                           seller_id="TEST-SELLER-001")
         tax_number["lines"][0].update(quantity="0.5", price="0.01")
+        tax_number["reviewed_total"] = "5.36"
         validate_official(build_invoice(tax_number))
         invalid = build_invoice(sample()).replace(b"<cbc:BuyerReference>TEST-REFERENCE</cbc:BuyerReference>", b"")
         with pytest.raises(ValidatorUnavailable, match="BR-DE-15"):

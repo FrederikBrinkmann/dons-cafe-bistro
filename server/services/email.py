@@ -80,8 +80,8 @@ def send_customer_confirmation(order, business_name: str, pdf_bytes: bytes) -> N
         f"{order.method} am {order.pickup_date}"
         + (f" um {order.pickup_time} Uhr" if order.pickup_time else "")
         + ".\n"
-        f"Gesamtsumme: {order.total_estimate:.2f} €\n\n"
-        "Die Rechnung findest du im Anhang als PDF.\n"
+        f"Gesamtsumme (geschätzt): {order.total_estimate:.2f} €\n\n"
+        "Die Bestellbestätigung findest du im Anhang als PDF. Sie ist keine Rechnung.\n"
         "Zahlung erfolgt bei Abholung bzw. Lieferung.\n\n"
         f"Bis bald,\n{business_name}"
     )
@@ -89,7 +89,7 @@ def send_customer_confirmation(order, business_name: str, pdf_bytes: bytes) -> N
         f"Bestellbestätigung #{order.id} — {business_name}",
         [order.email],
         body,
-        attachment=(f"Rechnung-{order.id:05d}.pdf", pdf_bytes),
+        attachment=(f"Bestellbestaetigung-{order.id:05d}.pdf", pdf_bytes),
     )
 
 

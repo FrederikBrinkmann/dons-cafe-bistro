@@ -3,7 +3,7 @@ name: ci-publish
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: ["**"]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -68,7 +68,7 @@ jobs:
           curl -fsS -o /dev/null http://127.0.0.1:8000/
           docker logs dons
       - name: Save tested image and identity
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push'
         run: |
           mkdir -p "$RUNNER_TEMP/tested-image"
           docker image inspect --format '{{.Id}}' dons-test:ci > "$RUNNER_TEMP/tested-image/image-id"
@@ -76,7 +76,7 @@ jobs:
           cd "$RUNNER_TEMP/tested-image"
           sha256sum image.tar > image.tar.sha256
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push'
         with:
           name: tested-image
           path: ${{ runner.temp }}/tested-image/
@@ -84,9 +84,27 @@ jobs:
           retention-days: 1
           compression-level: 0
 
+  verify-transfer:
+    if: github.event_name == 'push'
+    needs: build-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tested-image
+          path: ${{ runner.temp }}/tested-image
+      - name: Verify tested image transfer
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/tested-image"
+          sha256sum --check image.tar.sha256
+          docker image load -i image.tar
+          test "$(docker image inspect --format '{{.Id}}' dons-test:ci)" = "$(cat image-id)"
+          echo "Transferred tested image ID: $(cat image-id)" >> "$GITHUB_STEP_SUMMARY"
+
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: build-test
+    needs: [build-test, verify-transfer]
     runs-on: ubuntu-latest
     permissions:
       contents: read

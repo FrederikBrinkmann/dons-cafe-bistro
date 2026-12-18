@@ -5,7 +5,7 @@ Schlankes Flask-Backend, das
 - die statische Website (`../index.html`, `../agb.html`, `../impressum.html`, `../assets/`) direkt ausliefert,
 - Catering-Bestellungen aus dem Formular auf der Website entgegennimmt (`POST /api/orders`),
 - den Chef per **Matrix** (z. B. matrix.org, mit dem Element-Client) benachrichtigt — Bestätigen/Ablehnen per Emoji-Reaktion (✅/❌) auf die Bot-Nachricht,
-- nach Bestätigung automatisch eine **PDF-Rechnung** erzeugt und sie dem Kunden per E-Mail zuschickt.
+- nach Bestätigung eine **PDF-Bestellbestätigung** (keine Rechnung) per E-Mail zuschickt.
 
 Der alte Ordner `_flask-app/` ist ein Relikt der Vorgängerversion und wird von diesem Backend **nicht** verwendet.
 
@@ -22,7 +22,7 @@ Kunde füllt Bestellformular aus
         ▼
 matrix_worker.py (separater Dauerprozess) hört per Matrix-Sync auf Reaktionen
         │
-        ├─ Chef reagiert mit ✅ → Status "bestaetigt", PDF-Rechnung + Bestätigungsmail an Kunden
+        ├─ Chef reagiert mit ✅ → Status "bestaetigt", PDF-Bestellbestätigung an Kunden
         └─ Chef reagiert mit ❌ → Status "abgelehnt", Absage-Mail an Kunden
 ```
 
@@ -101,7 +101,7 @@ Startet zwei Container: `web` (Website + API) und `matrix-bot` (Sync-Prozess), b
 - [x] Echten Matrix-Bot-Account (Access-Token, Raum-ID, Chef-ID) in `.env` eintragen (siehe oben).
 - [x] Echte SMTP-Zugangsdaten eintragen (Resend, Domain `raum5.tech` verifiziert — Testsetup, echte Geschäftsdomain folgt noch).
 - [x] `STORE_NOTIFICATION_EMAIL` setzen (Fallback, falls Matrix mal ausfällt).
-- [ ] In `services/invoice.py` den Platzhalter `"[Kleinunternehmerregelung gem. §19 UStG / USt-IdNr — bitte ergänzen]"` durch die echten Steuerangaben ersetzen.
+- [ ] Steuerliche Behandlung und tatsächliche Rechnungsangaben vor der Rechnungsstellung fachlich klären.
 - [ ] `agb.html` und `impressum.html` (im Repo-Root) juristisch prüfen lassen — beide enthalten bewusst markierte Platzhalter.
 - [ ] Hosting-Ziel festlegen (Server/VPS mit Docker, Domain, HTTPS/Reverse-Proxy — hier noch nicht enthalten).
 - [ ] `SECRET_KEY` in Produktion auf einen zufälligen Wert setzen.
@@ -129,12 +129,16 @@ Health-Contract: `GET /health` = Liveness, `GET /ready` = Readiness (DB + Websit
 
 ## Separater XRechnung-Export
 
-`/xrechnung/` ist ein getrenntes Formular für den Betrieb; es erstellt weder Bestellungen
-noch sendet es E-Mails und übernimmt keine Daten aus Bestellungen. Eine bestätigte Anfrage
+`/xrechnung/` ist ein geschütztes Formular für den Betrieb; es erstellt weder Bestellungen
+noch sendet es E-Mails. Bestätigte Bestellungen können per Bestellnummer als Entwurf
+geladen werden: nur Kundenname, Positionsnamen und Mengen werden übernommen und müssen
+überprüft werden. Preise, Termine, Lieferkosten und Gesamtsumme werden nicht übernommen.
+Eine bestätigte Anfrage
 oder eine geschätzte Summe ist keine ausreichende Grundlage für eine Rechnung. Nur nach
 Feststellung der tatsächlich vereinbarten Leistung und Rechnungsdaten manuell ausfüllen.
-Die bestehende PDF-Bestätigung und der Matrix-Ablauf bleiben unverändert; die PDF enthält
-weiterhin den gekennzeichneten Steuerplatzhalter und ist separat fachlich zu prüfen.
+Die PDF-Bestätigung ist ausdrücklich keine Rechnung und enthält keinen Steuerplatzhalter.
+Historisch versandte PDFs werden durch dieses Update nicht zurückgerufen oder berichtigt;
+der Betreiber muss deren Behandlung gegebenenfalls selbst prüfen.
 
 Der Export ist standardmäßig deaktiviert. Zur gezielten Inbetriebnahme:
 
@@ -167,7 +171,9 @@ Der Export ist standardmäßig deaktiviert. Zur gezielten Inbetriebnahme:
    (Kategorie S). Befreiungen, Kleinunternehmer und andere Fälle benötigen eine andere
    Lösung. Das Formular begrenzt sich bewusst auf diesen Teilbereich.
 
-Die XML-Datei wird nur bei erfolgreicher lokaler KoSIT-Prüfung heruntergeladen. Die
+Vor dem Export berechnet der Server die Nettosumme, Steuersummen und den Gesamtbetrag;
+der Betrieb muss die Daten und diese Summen ausdrücklich prüfen und freigeben. Die
+XML-Datei wird nur bei erfolgreicher lokaler KoSIT-Prüfung heruntergeladen. Die
 technische Prüfung bestätigt weder tatsächliche Geschäftsangaben noch steuerliche oder
 rechtliche Richtigkeit. Temporäre Prüfdateien liegen während der Prüfung in einem
 privaten temporären Verzeichnis des Web-Prozesses und werden danach entfernt; darauf

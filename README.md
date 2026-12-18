@@ -1,7 +1,7 @@
 # Don's Café & Bistro — Website
 
 Mobile-first optimierte Website für Don's Café & Bistro, Kiel, mit Online-Bestellung
-(Catering-Stepper), Chef-Bestätigung per Matrix und automatischer PDF-Rechnung.
+(Catering-Stepper), Chef-Bestätigung per Matrix und PDF-Bestellbestätigung.
 
 ## Struktur
 
@@ -18,7 +18,7 @@ assets/                → verwendete Bilder (komprimiert), Originale in assets/
   fonts/                  hier die echten Markenfonts ablegen (siehe unten)
 server/                → Backend (Flask): liefert die Website aus + nimmt Bestellungen
                           entgegen (POST /api/orders) + Matrix-Bestätigung durch den
-                          Chef + PDF-Rechnung per E-Mail. Siehe server/README.md.
+                          Chef + PDF-Bestellbestätigung per E-Mail. Siehe server/README.md.
 _flask-app/            → ALTES Backend, Relikt der Vorgängerversion — wird nicht mehr
                           verwendet, bleibt nur zur Referenz liegen.
 ```
@@ -35,7 +35,9 @@ dann nicht (der Bestell-Button ruft `/api/orders` auf, das gibt es nur über das
 2. Backend legt die Bestellung an (Status „neu") und schickt dem Chef eine Matrix-Nachricht
    mit der Bitte, mit „✅" zu bestätigen bzw. mit „❌" abzulehnen (Emoji-Reaktion; Fallback:
    E-Mail, falls Matrix nicht erreichbar).
-3. Bestätigt der Chef in Matrix, bekommt der Kunde automatisch eine E-Mail mit PDF-Rechnung.
+3. Bestätigt der Chef in Matrix, bekommt der Kunde automatisch eine E-Mail mit
+   PDF-Bestellbestätigung, die keine Rechnung ist. Eine XRechnung wird bei Bedarf
+   separat vom Betrieb nach Prüfung und Freigabe erstellt.
    Lehnt er ab, bekommt der Kunde eine höfliche Absage-Mail.
 
 ## Noch zu erledigen

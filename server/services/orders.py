@@ -166,15 +166,17 @@ async def confirm_order(order: Order, matrix_client=None) -> bool:
 
     business_name = _business_name()
     try:
-        pdf_bytes = invoice_service.generate_invoice_pdf(order)
+        pdf_bytes = invoice_service.generate_confirmation_pdf(order)
         email_service.send_customer_confirmation(order, business_name, pdf_bytes)
     except Exception:
-        log.exception("Rechnungsversand für Bestellung #%s fehlgeschlagen.", order.id)
+        log.exception("Bestellbestätigung für Bestellung #%s fehlgeschlagen.", order.id)
 
     try:
         await matrix_chat.send_status_update(
             order,
-            f"✅ Bestellung #{order.id} bestätigt am {order.confirmed_at.strftime('%d.%m.%Y %H:%M')}.",
+            f"✅ Bestellung #{order.id} bestätigt am {order.confirmed_at.strftime('%d.%m.%Y %H:%M')}. "
+            "XRechnung bei Bedarf nach Prüfung im geschützten Dons-Bereich "
+            "„XRechnung (Betrieb)“ mit dieser Bestellnummer vorbereiten.",
             client=matrix_client,
         )
     except Exception:

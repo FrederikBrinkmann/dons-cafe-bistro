@@ -14,8 +14,14 @@
 </head>
 <body>
 <h1>XRechnung erstellen</h1>
-<p>Nur für bereits vereinbarte und zur Rechnung freigegebene Leistungen. Dieses Formular übernimmt keine Bestellungen und verschickt keine Rechnungen. Alle Angaben sind erforderlich und müssen vom Rechnungssteller geprüft werden.</p>
+<p>Nur für bereits vereinbarte und zur Rechnung freigegebene Leistungen. Ein Bestellstatus allein ist keine Rechnungsfreigabe. Dieses Formular verschickt keine Rechnungen. Alle Angaben müssen vom Rechnungssteller geprüft werden.</p>
 <p>Unterstützt: Deutschland, EUR, Überweisung, Stück und positive Umsatzsteuersätze (Kategorie S). Andere Fälle, insbesondere Steuerbefreiungen oder Kleinunternehmerregelung, sind hier nicht unterstützt. Der Nettopreis wird je Stück angegeben. Eine technische KoSIT-Prüfung ersetzt keine steuerliche oder rechtliche Prüfung.</p>
+<fieldset><legend>Bestellung als Entwurf laden (optional)</legend>
+  <p>Nur bestätigte Bestellungen: Kundenname, Positionen und Mengen werden als ungeprüfter Entwurf übernommen. Bestellpreise, Gesamtsumme, Lieferkosten und Termine werden bewusst nicht übernommen: Sie können geschätzt oder nicht netto sein. Alle Leistungen, Preise und Rechnungsdaten vor Export prüfen und ergänzen.</p>
+  <label>Bestellnummer<input id="order-id" inputmode="numeric" maxlength="9"></label>
+  <button type="button" id="load-draft">Bestelldaten als Entwurf laden</button>
+  <p id="draft-status" role="status"></p>
+</fieldset>
 <form id="invoice">
   <fieldset><legend>Rechnung</legend><div class="grid">
     <label>Rechnungsnummer (eindeutig und vom Rechnungssteller vergeben)<input name="invoice_id" required maxlength="200"></label>
@@ -47,6 +53,9 @@
   <fieldset><legend>Positionen</legend><div id="lines"></div>
     <button type="button" id="add">Position hinzufügen</button>
   </fieldset>
+  <button type="button" id="preview">Summen berechnen und prüfen</button>
+  <p id="totals" role="status"></p>
+  <label><input type="checkbox" name="reviewed"> Ich habe alle Angaben einschließlich Nettopreisen, Steuerbehandlung und der angezeigten Summen geprüft und die Rechnung zur Ausstellung freigegeben.</label>
   <p id="errors" role="alert"></p>
   <button type="submit">Prüfen und XML herunterladen</button>
 </form>
@@ -60,19 +69,71 @@
 </template>
 <script>
 const form = document.querySelector('#invoice'), lines = document.querySelector('#lines'), errors = document.querySelector('#errors');
-function addLine() {
+let reviewedTotal = '';
+function resetReview() {
+  reviewedTotal = ''; form.elements.reviewed.checked = false;
+  document.querySelector('#totals').textContent = 'Summen müssen neu berechnet werden.';
+}
+form.addEventListener('input', event => { if (event.target.name !== 'reviewed') resetReview(); });
+function addLine(values = {}) {
   if (lines.children.length >= 30) return;
   const line = document.querySelector('#line-template').content.firstElementChild.cloneNode(true);
-  line.querySelector('.remove').onclick = () => { if (lines.children.length > 1) line.remove(); };
+  for (const [name, value] of Object.entries(values)) {
+    const input = line.querySelector(`input[name="${name}"]`);
+    if (input) input.value = value;
+  }
+  line.querySelector('.remove').onclick = () => { if (lines.children.length > 1) { line.remove(); resetReview(); } };
   lines.append(line);
 }
-document.querySelector('#add').onclick = addLine;
+document.querySelector('#add').onclick = () => { addLine(); resetReview(); };
 addLine();
+document.querySelector('#load-draft').onclick = async () => {
+  const status = document.querySelector('#draft-status');
+  if (!confirm('Kundenname und Positionen im Formular durch ungeprüfte Bestelldaten ersetzen?')) return;
+  status.textContent = '';
+  try {
+    const response = await fetch('draft', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({order_id:document.querySelector('#order-id').value.trim()})});
+    const data = await response.json();
+    if (!response.ok) { status.textContent = data.error || 'Bestellung konnte nicht geladen werden.'; return; }
+    form.elements.buyer_name.value = data.buyer_name;
+    lines.replaceChildren();
+    data.lines.forEach(addLine);
+    resetReview();
+    status.textContent = 'Ungeprüfter Entwurf geladen. Bitte Käufer, Leistungen und alle Rechnungsdaten prüfen und ergänzen.';
+  } catch (_) { status.textContent = 'Bestellung konnte nicht geladen werden.'; }
+};
+function payload() {
+  const data = Object.fromEntries(new FormData(form));
+  data.reviewed = form.elements.reviewed.checked;
+  data.reviewed_total = reviewedTotal;
+  data.lines = Array.from(lines.children, line => Object.fromEntries(Array.from(line.querySelectorAll('input'), input => [input.name, input.value])));
+  return data;
+}
+document.querySelector('#preview').onclick = async () => {
+  if (!form.reportValidity()) return;
+  resetReview(); errors.textContent = '';
+  const submitted = JSON.stringify(payload());
+  try {
+    const response = await fetch('preview', {method:'POST', headers:{'Content-Type':'application/json'}, body:submitted});
+    const result = await response.json();
+    if (submitted !== JSON.stringify(payload())) {
+      errors.textContent = 'Das Formular wurde geändert. Bitte die Summen erneut berechnen.';
+      return;
+    }
+    if (!response.ok) {
+      errors.textContent = Object.entries(result.errors || {}).map(([field, message]) => `${field}: ${message}`).join('\n');
+      return;
+    }
+    reviewedTotal = result.gross;
+    document.querySelector('#totals').textContent = `Netto: ${result.net} €; Umsatzsteuer: ${result.tax} €; Gesamt: ${result.gross} €. ` +
+      result.taxes.map(t => `${t.rate}%: netto ${t.net} €, Steuer ${t.tax} €`).join('; ');
+  } catch (_) { errors.textContent = 'Summen konnten nicht berechnet werden.'; }
+};
 form.onsubmit = async event => {
   event.preventDefault();
   errors.textContent = '';
-  const data = Object.fromEntries(new FormData(form));
-  data.lines = Array.from(lines.children, line => Object.fromEntries(Array.from(line.querySelectorAll('input'), input => [input.name, input.value])));
+  const data = payload();
   try {
     const response = await fetch('export', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)});
     if (!response.ok) {

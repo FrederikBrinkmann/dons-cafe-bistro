@@ -46,11 +46,13 @@ def _fmt(value):
     return format(value, "f")
 
 
-def build_invoice(data):
+def build_invoice(data, require_review=True):
     """Validate all inputs and build a limited EUR/standard VAT UBL invoice."""
     if not isinstance(data, dict):
         raise InvoiceValidationError({"form": "Bitte ein Rechnungsformular übermitteln."})
     errors = {}
+    if require_review and data.get("reviewed") is not True:
+        errors["reviewed"] = "Bitte die geprüften Rechnungsdaten und die Freigabe bestätigen."
 
     def text(key, label, maximum=200):
         value = data.get(key)
@@ -188,6 +190,8 @@ def build_invoice(data):
     taxes = {rate: _money(amount * rate / 100) for rate, amount in rates.items()}
     total_net = sum(rates.values(), Decimal(0))
     total_tax = sum(taxes.values(), Decimal(0))
+    if require_review and data.get("reviewed_total") != _fmt(total_net + total_tax):
+        raise InvoiceValidationError({"reviewed_total": "Bitte die aktuellen Summen erneut prüfen und bestätigen."})
     tax_total = aggregate(root, "TaxTotal")
     basic(tax_total, "TaxAmount", _fmt(total_tax), currencyID="EUR")
     for rate, amount in sorted(rates.items()):
