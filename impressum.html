@@ -5,9 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Impressum — Don's Café & Bistro</title>
 <meta name="robots" content="noindex">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Mulish:wght@300;400;500;600;700;800&family=Permanent+Marker&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/fonts/fonts.css">
 <style>
   @font-face{font-family:'Basic Sans';src:url('assets/fonts/basic-sans.woff2') format('woff2');font-weight:300 800;font-display:swap}
   @font-face{font-family:'Smoothie';src:url('assets/fonts/smoothie.woff2') format('woff2');font-display:swap}
@@ -42,36 +40,26 @@
 <body>
 <header>
   <div class="wrap nav">
-    <a href="index.html" class="brand" aria-label="Don's Café & Bistro"><img src="assets/logo-mark-white.png" alt="Don's Café & Bistro"></a>
-    <a href="index.html" class="back">← Zurück zur Website</a>
+    <a href="/" class="brand" aria-label="Don's Café & Bistro"><img src="assets/logo-mark-white.png" alt="Don's Café & Bistro"></a>
+    <a href="/" class="back">← Zurück zur Website</a>
   </div>
 </header>
 
 <main>
   <div class="wrap">
     <h1>Impressum</h1>
-    <p class="lead">Angaben gemäß § 5 TMG</p>
+    <p class="lead">Angaben gemäß § 5 DDG</p>
 
     <div class="block">
       <h2>Anbieter</h2>
-      <p>Don's Café &amp; Bistro<br>Dreieckspl. 10<br>24103 Kiel</p>
-    </div>
-
-    <div class="block">
-      <h2>Vertreten durch</h2>
-      <p>Geschäftsführer: Morad Bdewei</p>
+      <p>Don's Café &amp; Bistro<br>Inhaber: Morad Bdewei<br>Dreieckspl. 10<br>24103 Kiel</p>
     </div>
 
     <div class="block">
       <h2>Kontakt</h2>
       <p>Telefon: <a href="tel:+491789303643">0178 9303643</a><br>
          Instagram: <a href="https://www.instagram.com/dons.cafe.bistro/" target="_blank" rel="noopener">@dons.cafe.bistro</a><br>
-         E-Mail: <span class="todo">[bitte ergänzen]</span></p>
-    </div>
-
-    <div class="block">
-      <h2>Umsatzsteuer-ID</h2>
-      <p class="todo">Umsatzsteuer-Identifikationsnummer gemäß § 27 a UStG, falls vorhanden – [bitte ergänzen]</p>
+         E-Mail: <a href="mailto:info@donscafebistro.de">info@donscafebistro.de</a></p>
     </div>
 
     <div class="block">
@@ -83,12 +71,14 @@
 
     <div class="fine">
       <h3>Haftung für Inhalte</h3>
-      <p>Als Diensteanbieter sind wir gemäß § 7 Abs. 1 TMG für eigene Inhalte auf diesen Seiten nach den allgemeinen Gesetzen verantwortlich. Nach §§ 8 bis 10 TMG sind wir als Diensteanbieter jedoch nicht verpflichtet, übermittelte oder gespeicherte fremde Informationen zu überwachen.</p>
+      <p>Als Diensteanbieter sind wir gemäß § 7 Abs. 1 DDG für eigene Inhalte auf diesen Seiten nach den allgemeinen Gesetzen verantwortlich. Nach §§ 8 bis 10 DDG sind wir als Diensteanbieter jedoch nicht verpflichtet, übermittelte oder gespeicherte fremde Informationen zu überwachen.</p>
       <h3>Haftung für Links</h3>
       <p>Unser Angebot enthält Links zu externen Websites Dritter, auf deren Inhalte wir keinen Einfluss haben. Für die Inhalte der verlinkten Seiten ist stets der jeweilige Anbieter verantwortlich.</p>
       <h3>Urheberrecht</h3>
       <p>Die auf diesen Seiten erstellten Inhalte und Werke unterliegen dem deutschen Urheberrecht. Beiträge Dritter sind als solche gekennzeichnet.</p>
-      <p style="margin-top:18px" class="todo">Hinweis: Bitte die mit [bitte ergänzen] markierten Felder vervollständigen und das Impressum vor Veröffentlichung rechtlich prüfen lassen (z. B. Rechtsform, Handelsregister/USt-IdNr., ggf. Aufsichtsbehörde). Bei Bedarf ergänze ich eine Datenschutzerklärung.</p>
+      <h3>Datenschutz</h3>
+      <p>Informationen zur Verarbeitung personenbezogener Daten findest du in unserer <a href="/datenschutz">Datenschutzerklärung</a>.</p>
+      <p style="margin-top:18px">Stand: Dezember 2026</p>
     </div>
   </div>
 </main>
@@ -96,7 +86,7 @@
 <footer>
   <div class="wrap foot-row">
     <span>© <span id="y"></span> Don's Café &amp; Bistro</span>
-    <a href="index.html">Zurück zur Website</a>
+    <nav class="foot-links" aria-label="Rechtliches"><a href="/impressum">Impressum</a> · <a href="/datenschutz">Datenschutz</a> · <a href="/agb">AGB</a> · <a href="/">Zurück zur Website</a></nav>
   </div>
 </footer>
 <script>document.getElementById('y').textContent=new Date().getFullYear();</script>

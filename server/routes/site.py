@@ -23,6 +23,11 @@ def impressum():
     return send_from_directory(current_app.config["SITE_DIR"], "impressum.html")
 
 
+@site_bp.get("/datenschutz")
+def datenschutz():
+    return send_from_directory(current_app.config["SITE_DIR"], "datenschutz.html")
+
+
 @site_bp.get("/assets/<path:filename>")
 def assets(filename):
     return send_from_directory(current_app.config["SITE_DIR"] / "assets", filename)

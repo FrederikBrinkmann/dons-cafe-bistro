@@ -2,7 +2,7 @@
 
 Schlankes Flask-Backend, das
 
-- die statische Website (`../index.html`, `../agb.html`, `../impressum.html`, `../assets/`) direkt ausliefert,
+- die statische Website (`../index.html`, `../agb.html`, `../impressum.html`, `../datenschutz.html`, `../assets/`) direkt ausliefert,
 - Catering-Bestellungen aus dem Formular auf der Website entgegennimmt (`POST /api/orders`),
 - den Chef per **Matrix** (z. B. matrix.org, mit dem Element-Client) benachrichtigt — Bestätigen/Ablehnen per Emoji-Reaktion (✅/❌) auf die Bot-Nachricht,
 - nach Bestätigung automatisch eine **PDF-Rechnung** erzeugt und sie dem Kunden per E-Mail zuschickt.

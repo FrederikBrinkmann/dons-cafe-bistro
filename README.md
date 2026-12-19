@@ -8,14 +8,16 @@ Mobile-first optimierte Website für Don's Café & Bistro, Kiel, mit Online-Best
 ```
 index.html            → die komplette Website (HTML, CSS, JS in einer Datei), mobile-first
 agb.html               → Allgemeine Geschäftsbedingungen (Muster, juristisch prüfen!)
-impressum.html         → Impressum
+impressum.html         → Impressum (/impressum)
+datenschutz.html       → Datenschutzerklärung (/datenschutz)
 assets/                → verwendete Bilder (komprimiert), Originale in assets/_originals/
   logo-mark-white.png    Logo (freigestellt, weiß)
   bagels.jpg              Hero-Bild
   cafe1–3.jpg             Café-/Galeriebilder
   catering.jpg            Catering
   zimtschnecken.jpg       Süßes
-  fonts/                  hier die echten Markenfonts ablegen (siehe unten)
+  fonts/                  selbst gehostete Webfonts (Mulish, Permanent Marker, mit Lizenz);
+                          hier auch die echten Markenfonts ablegen (siehe unten)
 server/                → Backend (Flask): liefert die Website aus + nimmt Bestellungen
                           entgegen (POST /api/orders) + Matrix-Bestätigung durch den
                           Chef + PDF-Rechnung per E-Mail. Siehe server/README.md.
@@ -45,8 +47,9 @@ dann nicht (der Bestell-Button ruft `/api/orders` auf, das gibt es nur über das
    Geschäftsdomain folgt noch) — offen bleibt das Hosting-Ziel (Server/VPS, Domain, HTTPS/Reverse-Proxy).
 2. **Markenfonts (Smoothie & Basic Sans):**
    Die Font-Dateien als `assets/fonts/basic-sans.woff2` und `assets/fonts/smoothie.woff2`
-   ablegen — sie werden dann automatisch genutzt. Solange sie fehlen, laufen nahe
-   Web-Fallbacks (Mulish bzw. Permanent Marker).
+   ablegen — sie werden dann automatisch genutzt. Solange sie fehlen, laufen die
+   selbst gehosteten Fallbacks Mulish bzw. Permanent Marker (`assets/fonts/fonts.css`).
+   Bitte keine Schriften oder Karten von Google o. Ä. extern einbinden (Datenschutz).
 3. **AGB & Impressum juristisch prüfen lassen** — beide enthalten bewusst markierte
    Platzhalter (`agb.html`, `impressum.html`), u. a. Steuerdaten und Widerrufsrecht.
 
