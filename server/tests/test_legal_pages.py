@@ -80,10 +80,11 @@ def test_datenschutz_has_key_sections(client):
         "Matrix",
         "Resend",
         "donsLang",
+        "Webanalyse mit Umami",
         "Deine Rechte",
         "Widerspruchsrecht nach Art. 21 DSGVO",
         "Unabhängiges Landeszentrum für Datenschutz Schleswig-Holstein",
-        "Stand: Dezember 2026",
+        "Stand: 20. Dezember 2026",
     ):
         assert heading in html, heading
 

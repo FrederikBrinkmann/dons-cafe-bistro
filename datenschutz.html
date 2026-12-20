@@ -63,7 +63,7 @@
 
     <div class="block">
       <h2>2. Überblick</h2>
-      <p>Wir verarbeiten personenbezogene Daten nur, soweit dies für den Betrieb dieser Website und für die Abwicklung deiner Bestellungen erforderlich ist. Wir setzen <strong>keine Cookies</strong>, <strong>keine Analyse- oder Tracking-Werkzeuge</strong> und <strong>keine Werbedienste</strong> ein. Schriftarten werden von unserem eigenen Server geladen; beim Aufruf der Website werden keine Inhalte von Drittanbietern (zum Beispiel Google Fonts oder eingebettete Karten) nachgeladen.</p>
+      <p>Wir verarbeiten personenbezogene Daten nur, soweit dies für den Betrieb dieser Website und für die Abwicklung deiner Bestellungen erforderlich ist. Wir setzen <strong>keine Cookies</strong> und <strong>keine Werbedienste</strong> ein. Für eine cookielose Reichweitenmessung nutzen wir das Open-Source-Werkzeug Umami, das von RAUM5 auf einem eigenen Server in Kiel betrieben wird (siehe Ziffer 10); es werden dabei keine Daten an Drittanbieter übermittelt. Schriftarten werden von unserem eigenen Server geladen; beim Aufruf der Website werden keine Inhalte von Drittanbietern (zum Beispiel Google Fonts oder eingebettete Karten) nachgeladen.</p>
     </div>
 
     <div class="block">
@@ -134,22 +134,40 @@
     </div>
 
     <div class="block">
-      <h2>10. Links zu anderen Websites</h2>
+      <h2>10. Webanalyse mit Umami</h2>
+      <p>Um zu verstehen, welche Seiten genutzt werden und woher Besucher kommen, und unser Angebot daran auszurichten, setzen wir das Open-Source-Webanalysewerkzeug Umami ein. Umami wird von RAUM5 in unserem Auftrag (Auftragsverarbeitung nach Art. 28 DSGVO, siehe Ziffer 3) auf einem eigenen Server in Kiel betrieben. Es ist kein externer Anbieter beteiligt, es findet keine Übermittlung in Drittländer statt und Umami baut keine Verbindungen zu externen Diensten auf.</p>
+      <p>Das Analyseskript wird von unserer eigenen Domain geladen (<code>/u/script.js</code>) und sendet die Seitenaufrufe an unsere eigene Domain (<code>/u/api/send</code>), von wo sie an die Umami-Instanz weitergeleitet werden. Je Seitenaufruf werden verarbeitet:</p>
+      <ul>
+        <li>aufgerufene Seite (Pfad der URL ohne Parameter und ohne Sprungmarke) und Seitentitel,</li>
+        <li>Referrer (die Website, von der du gekommen bist),</li>
+        <li>Browser, Betriebssystem, Gerätetyp, Bildschirmgröße und Browsersprache,</li>
+        <li>aus der IP-Adresse abgeleitetes Land, Region und Stadt.</li>
+      </ul>
+      <p><strong>Keine Speicherung der IP-Adresse:</strong> Die IP-Adresse wird nicht gespeichert. Um Besuche innerhalb eines Tages zusammenzufassen, bildet Umami eine pseudonyme Sitzungskennung aus einem Hashwert von Website-Kennung, IP-Adresse, User-Agent und einem geheimen Schlüssel (Salt), der täglich wechselt. Nach diesem Wechsel kann ein Besuch nicht mehr mit Besuchen an anderen Tagen verknüpft werden.</p>
+      <p><strong>Keine Cookies, keine Speicherung auf deinem Endgerät:</strong> Umami setzt keine Cookies und schreibt nichts in den Speicher deines Browsers. Das Skript prüft lediglich, ob im lokalen Speicher (localStorage) ein Abmeldevermerk <code>umami.disabled</code> vorhanden ist. Für die Webanalyse werden somit keine Cookies oder ähnlichen Technologien eingesetzt, die Informationen auf deinem Endgerät speichern.</p>
+      <p>Die Daten werden nur zusammengefasst für Statistiken ausgewertet. Wir nutzen sie nicht, um Personen zu identifizieren, erstellen keine Profile, verwenden sie nicht für Werbung oder Marketing und geben sie nicht weiter. Zugriff auf die Statistiken haben nur Mitarbeitende von RAUM5 (Anmeldung mit Mehr-Faktor-Authentifizierung).</p>
+      <p><strong>Rechtsgrundlage</strong> ist Art. 6 Abs. 1 lit. f DSGVO; unser berechtigtes Interesse liegt in der Reichweitenmessung sowie der bedarfsgerechten Gestaltung und Verbesserung unseres Angebots.</p>
+      <p><strong>Speicherdauer:</strong> Die einzelnen Ereignisdaten werden nach 13 Monaten automatisch gelöscht.</p>
+      <p><strong>Widerspruch:</strong> Du kannst der Webanalyse jederzeit widersprechen (Art. 21 DSGVO, siehe Ziffer 15), zum Beispiel indem du in deinem Browser die Einstellung „Do Not Track“ aktivierst – dann werden keine Daten gesendet – oder indem du uns über die unter Ziffer 1 genannten Kontaktdaten benachrichtigst.</p>
+    </div>
+
+    <div class="block">
+      <h2>11. Links zu anderen Websites</h2>
       <p>Unsere Seiten enthalten einfache Links zu Instagram, TikTok und Google Maps (Anfahrt). Beim Aufruf unserer Website werden keine Daten an diese Anbieter übertragen. Erst wenn du einen Link anklickst, wird die Seite des jeweiligen Anbieters geöffnet; für die dortige Datenverarbeitung ist der jeweilige Anbieter verantwortlich.</p>
     </div>
 
     <div class="block">
-      <h2>11. Empfänger</h2>
-      <p>Empfänger deiner Daten sind neben uns nur die in dieser Erklärung genannten Dienstleister: RAUM5 (Hosting und ersatzweise Benachrichtigung), The Matrix.org Foundation C.I.C. (Bestellbenachrichtigung) und Resend, Inc. (E-Mail-Versand). Eine Weitergabe an sonstige Dritte erfolgt nur, wenn wir gesetzlich dazu verpflichtet sind, zum Beispiel gegenüber Finanzbehörden.</p>
+      <h2>12. Empfänger</h2>
+      <p>Empfänger deiner Daten sind neben uns nur die in dieser Erklärung genannten Dienstleister: RAUM5 (Hosting, Webanalyse und ersatzweise Benachrichtigung), The Matrix.org Foundation C.I.C. (Bestellbenachrichtigung) und Resend, Inc. (E-Mail-Versand). Eine Weitergabe an sonstige Dritte erfolgt nur, wenn wir gesetzlich dazu verpflichtet sind, zum Beispiel gegenüber Finanzbehörden.</p>
     </div>
 
     <div class="block">
-      <h2>12. Keine automatisierte Entscheidungsfindung</h2>
+      <h2>13. Keine automatisierte Entscheidungsfindung</h2>
       <p>Wir nutzen keine automatisierte Entscheidungsfindung einschließlich Profiling im Sinne von Art. 22 DSGVO. Über die Annahme einer Bestellung entscheidet ein Mensch.</p>
     </div>
 
     <div class="block">
-      <h2>13. Deine Rechte</h2>
+      <h2>14. Deine Rechte</h2>
       <p>Du hast gegenüber uns folgende Rechte hinsichtlich der dich betreffenden personenbezogenen Daten:</p>
       <ul>
         <li>Recht auf Auskunft (Art. 15 DSGVO),</li>
@@ -163,18 +181,18 @@
     </div>
 
     <div class="block notice">
-      <h2>14. Widerspruchsrecht nach Art. 21 DSGVO</h2>
+      <h2>15. Widerspruchsrecht nach Art. 21 DSGVO</h2>
       <p><strong>Soweit wir deine Daten auf Grundlage von Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse) verarbeiten, hast du das Recht, aus Gründen, die sich aus deiner besonderen Situation ergeben, jederzeit Widerspruch gegen diese Verarbeitung einzulegen.</strong> Wir verarbeiten die Daten dann nicht mehr, es sei denn, wir können zwingende schutzwürdige Gründe für die Verarbeitung nachweisen, die deine Interessen, Rechte und Freiheiten überwiegen, oder die Verarbeitung dient der Geltendmachung, Ausübung oder Verteidigung von Rechtsansprüchen.</p>
     </div>
 
     <div class="block">
-      <h2>15. Beschwerderecht bei einer Aufsichtsbehörde</h2>
+      <h2>16. Beschwerderecht bei einer Aufsichtsbehörde</h2>
       <p>Du hast das Recht, dich bei einer Datenschutz-Aufsichtsbehörde zu beschweren (Art. 77 DSGVO). Für uns zuständig ist:</p>
       <p>Unabhängiges Landeszentrum für Datenschutz Schleswig-Holstein (ULD)<br>Holstenstraße 98<br>24103 Kiel</p>
     </div>
 
     <div class="divider"></div>
-    <p class="fine">Stand: Dezember 2026</p>
+    <p class="fine">Stand: 20. Dezember 2026</p>
   </div>
 </main>
 
