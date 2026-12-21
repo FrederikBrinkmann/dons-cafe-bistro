@@ -130,7 +130,7 @@ Startet zwei Container: `web` (Website + API) und `matrix-bot` (Sync-Prozess), b
 - [x] `STORE_NOTIFICATION_EMAIL` setzen (Fallback, falls Matrix mal ausfällt).
 - [ ] `SELLER_VAT_ID` bzw. `SELLER_TAX_NUMBER`, `SELLER_IBAN`, `SELLER_BIC`, `SELLER_BANK` in `.env` eintragen (siehe „Rechnungen“); ohne Steuernummer zeigt die PDF einen Hinweis und es gibt keine XRechnung.
 - [ ] Steuersätze in `data/business.yaml` (`invoice.vat_rates`) und die Angabe „inkl. USt.“ in den AGB steuerlich prüfen lassen.
-- [ ] `agb.html` und `impressum.html` (im Repo-Root) juristisch prüfen lassen — beide enthalten bewusst markierte Platzhalter.
+- [x] `agb.html` und `impressum.html` (im Repo-Root) fertig formuliert, ohne Platzhalter (anwaltliche Durchsicht empfehlenswert).
 - [ ] Hosting-Ziel festlegen (Server/VPS mit Docker, Domain, HTTPS/Reverse-Proxy — hier noch nicht enthalten).
 - [ ] `SECRET_KEY` in Produktion auf einen zufälligen Wert setzen.
 - [ ] Optional: serverseitige Preisvalidierung gegen eine Menükarte einbauen (aktuell werden die vom Frontend gesendeten Preise übernommen — der Chef sieht die Bestellung aber vor jeder Bestätigung in Matrix und kann bei Unstimmigkeiten ablehnen/anrufen).
