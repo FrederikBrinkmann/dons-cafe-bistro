@@ -11,7 +11,7 @@ COPY server/requirements.txt /app/server/requirements.txt
 RUN pip install --no-cache-dir -r /app/server/requirements.txt
 
 COPY server/ /app/server/
-COPY index.html agb.html impressum.html datenschutz.html /app/
+COPY index.html agb.html impressum.html datenschutz.html robots.txt sitemap.xml /app/
 COPY assets/ /app/assets/
 
 RUN useradd --system --uid 10001 --home-dir /app app \

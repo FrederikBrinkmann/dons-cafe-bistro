@@ -28,6 +28,16 @@ def datenschutz():
     return send_from_directory(current_app.config["SITE_DIR"], "datenschutz.html")
 
 
+@site_bp.get("/robots.txt")
+def robots():
+    return send_from_directory(current_app.config["SITE_DIR"], "robots.txt")
+
+
+@site_bp.get("/sitemap.xml")
+def sitemap():
+    return send_from_directory(current_app.config["SITE_DIR"], "sitemap.xml")
+
+
 @site_bp.get("/assets/<path:filename>")
 def assets(filename):
     return send_from_directory(current_app.config["SITE_DIR"] / "assets", filename)
