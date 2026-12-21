@@ -152,3 +152,26 @@ def test_language_preference_only_saved_on_click(client):
     assert match, "apply() nicht gefunden"
     assert "localStorage.setItem" not in match.group(1)
     assert html.count("localStorage.setItem('donsLang'") == 1
+
+
+def test_agb_has_no_draft_notes(client):
+    html = _get_html(client, "/agb")
+    assert 'class="todo"' not in html
+    assert "Muster-Entwurf" not in html
+    assert "Stand: 21. Dezember 2026" in html
+
+
+def test_catering_drinks_use_19_percent_vat(client):
+    """Neue Getränke im Formular brauchen einen Eintrag in business.yaml, sonst gelten 7 %."""
+    import yaml
+    from pathlib import Path
+
+    html = _get_html(client, "/")
+    form = html[html.index('data-panel="1"'):]
+    drinks = form[form.index(">Kaltgetränke</h4>"):form.index("Süßes</h4>")]
+    names = re.findall(r'class="prod" data-name="([^"]+)"', drinks)
+    data = Path(__file__).resolve().parents[1] / "data" / "business.yaml"
+    rates = yaml.safe_load(data.read_text(encoding="utf-8"))["invoice"]["vat_rates"]["items"]
+    assert names
+    for name in names:
+        assert rates.get(name) == "19", name
