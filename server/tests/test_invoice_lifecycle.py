@@ -186,7 +186,7 @@ def test_cancellation_issues_storno_invoice(app, outbox, invoice_archive):
     assert (invoice_archive / f"{number}.pdf").read_bytes() == pdf
     text = " ".join(pages(pdf))
     for expected in (f"Stornorechnung {number}", f"Storno zu Rechnung {original} vom",
-                     "1 7 Bagel Cheddar 7 % -8,00 € -56,00 €", "USt. 19 % -32,35 € -6,15 € -38,50 €",
+                     "1 7 Bagel Sucuk 7 % -8,00 € -56,00 €", "USt. 19 % -32,35 € -6,15 € -38,50 €",
                      "Stornobetrag -94,50 €", "Sie müssen nichts bezahlen"):
         assert expected in text, expected
     root = ET.fromstring(mail["files"][f"Stornorechnung-{order_id:05d}-XRechnung.xml"])

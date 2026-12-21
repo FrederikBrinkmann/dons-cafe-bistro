@@ -7,8 +7,8 @@ auseinanderlaufen. Die Art steht am Kategorie-Block des Formulars
 „Kaltgetränke“ bekommt so automatisch 19 %, ohne dass jemand die YAML anpassen muss.
 
 Rechnungsbezeichnung (§ 14 Abs. 4 Nr. 5 UStG: handelsübliche Bezeichnung): Im Formular
-reicht „Cheddar“, weil die Überschrift „Bagels & Sandwiches“ daneben steht; auf der
-Rechnung braucht es „Bagel Cheddar“. Dafür trägt der Kategorie-Block
+reicht „Sucuk“, weil die Überschrift „Bagels & Sandwiches“ daneben steht; auf der
+Rechnung braucht es „Bagel Sucuk“. Dafür trägt der Kategorie-Block
 `data-invoice-prefix="Bagel"`, ein einzelnes Produkt kann mit `data-invoice-name="…"`
 eine eigene Bezeichnung bekommen. Der Bestellname bleibt für Kunde und Don unverändert.
 """

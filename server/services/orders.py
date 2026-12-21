@@ -75,7 +75,7 @@ def _priced_items(items) -> list[dict]:
         raise ValidationError("Bitte wähle mindestens ein Produkt aus.")
     # Die Art (Speisen/Getränke) wird mitgespeichert: Sie bestimmt den Steuersatz der
     # Rechnung, auch wenn das Formular später geändert wird.
-    # Ebenso die Rechnungsbezeichnung („Bagel Cheddar“ statt „Cheddar“).
+    # Ebenso die Rechnungsbezeichnung („Bagel Sucuk“ statt „Sucuk“).
     items = []
     for name, qty in quantities.items():
         item = {"name": name, "qty": qty, "unit_price": products[name].price, "kind": products[name].kind}

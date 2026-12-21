@@ -58,7 +58,7 @@ def test_every_form_product_has_a_kind(app):
     assert all(product.kind in menu.KINDS for product in products.values())
     assert products["Fritz-Kola"].kind == "getraenke"
     assert products["Fritz-Limo Apfel-Kirsch-Holunder"].kind == "getraenke"
-    assert products["Cheddar"].kind == "speisen" and products["Zimtschnecke Lotus"].kind == "speisen"
+    assert products["Sucuk"].kind == "speisen" and products["Zimtschnecke Lotus"].kind == "speisen"
 
 
 def test_form_kinds_give_food_7_and_drinks_19(app):
@@ -87,26 +87,26 @@ def test_order_stores_kind_and_old_orders_use_the_form(app):
     with app.app_context():
         order = posted_order(app)
         assert {item["name"]: item["kind"] for item in order.items()} == {
-            "Cheddar": "speisen", "Fritz-Kola": "getraenke"}
-        old = stored_order([{"name": "Cheddar", "qty": 7, "unit_price": 8.0},
+            "Sucuk": "speisen", "Fritz-Kola": "getraenke"}
+        old = stored_order([{"name": "Sucuk", "qty": 7, "unit_price": 8.0},
                             {"name": "Fritz-Kola", "qty": 11, "unit_price": 3.5}])
         rates = {line.name: line.rate for line in invoice.invoice_data(old).lines}
-        assert rates == {"Bagel Cheddar": D(7), "Fritz-Kola": D(19)}
+        assert rates == {"Bagel Sucuk": D(7), "Fritz-Kola": D(19)}
 
 
 def test_invoice_names_say_what_was_supplied(app):
-    """§ 14 Abs. 4 Nr. 5 UStG: „Bagel Cheddar“ statt nur „Cheddar“; Bestellname bleibt."""
+    """§ 14 Abs. 4 Nr. 5 UStG: „Bagel Sucuk“ statt nur „Sucuk“; Bestellname bleibt."""
     with app.app_context():
         products = menu.catalog()
         assert products["Avocado (vegetarisch)"].billed_name == "Bagel Avocado (vegetarisch)"
-        assert products["Eggdrop Sandwich"].billed_name == "Eggdrop Sandwich"
+        assert "Eggdrop Sandwich" not in products  # nur im Café, nicht im Catering
         assert products["Zimtschnecke Lotus"].billed_name == "Zimtschnecke Lotus"
         assert products["Fritz-Kola"].billed_name == "Fritz-Kola"
         order = posted_order(app, **BILLING)
-        assert order.items()[0] == {"name": "Cheddar", "qty": 7, "unit_price": 8.0, "kind": "speisen",
-                                    "invoice_name": "Bagel Cheddar"}
-        assert "<ram:Name>Bagel Cheddar</ram:Name>" in invoice.generate_xrechnung(order).decode()
-        assert "1 7 Bagel Cheddar 7 %" in " ".join(pages(invoice.generate_invoice_pdf(order)))
+        assert order.items()[0] == {"name": "Sucuk", "qty": 7, "unit_price": 8.0, "kind": "speisen",
+                                    "invoice_name": "Bagel Sucuk"}
+        assert "<ram:Name>Bagel Sucuk</ram:Name>" in invoice.generate_xrechnung(order).decode()
+        assert "1 7 Bagel Sucuk 7 %" in " ".join(pages(invoice.generate_invoice_pdf(order)))
 
 
 @pytest.mark.parametrize("setting, goods, expected", [
@@ -130,9 +130,9 @@ def test_pdf_and_xrechnung_show_the_same_rates_and_totals(app):
         order = posted_order(app, method="Lieferung", address="Kaistraße 54, 24114 Kiel", total_estimate=144.5,
                              **BILLING)
         data = invoice.invoice_data(order)
-        # 7 × 8,00 € Cheddar (7 %), 11 × 3,50 € Fritz-Kola (19 %), Lieferpauschale anteilig
+        # 7 × 8,00 € Sucuk (7 %), 11 × 3,50 € Fritz-Kola (19 %), Lieferpauschale anteilig
         assert [(line.name, line.rate, line.gross) for line in data.lines] == [
-            ("Bagel Cheddar", D(7), D("56.00")), ("Fritz-Kola", D(19), D("38.50")),
+            ("Bagel Sucuk", D(7), D("56.00")), ("Fritz-Kola", D(19), D("38.50")),
             ("Lieferpauschale (Anteil 7 %)", D(7), D("29.63")), ("Lieferpauschale (Anteil 19 %)", D(19), D("20.37"))]
         assert data.bases == {D(7): D("80.03"), D(19): D("49.47")}
         assert data.taxes == {D(7): D("5.60"), D(19): D("9.40")}
@@ -166,7 +166,7 @@ def test_business_invoice_has_all_mandatory_fields(app):
         "USt-IdNr. DE123456789",                                                            # Nr. 2
         "Rechnungsdatum 21.12.2026",                                                        # Nr. 3
         f"Rechnungsnr. {number}", f"Rechnung {number}",                                     # Nr. 4
-        "1 7 Bagel Cheddar 7 % 8,00 € 56,00 €", "2 11 Fritz-Kola 19 % 3,50 € 38,50 €",      # Nr. 5
+        "1 7 Bagel Sucuk 7 % 8,00 € 56,00 €", "2 11 Fritz-Kola 19 % 3,50 € 38,50 €",      # Nr. 5
         f"Leistungsdatum {when}, 10:00 Uhr", "Leistung Abholung",                           # Nr. 6
         "USt. 7 % 52,34 € 3,66 € 56,00 €", "USt. 19 % 32,35 € 6,15 € 38,50 €",              # Nr. 7 und 8
         "Rechnungsbetrag 94,50 €", "Ihre Referenz PO-17",
