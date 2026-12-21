@@ -246,8 +246,33 @@
   .form-row>.field{min-width:0}
   .field input[type=date],.field input[type=time]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;min-height:48px;text-align:left}
   .field input::-webkit-date-and-time-value{text-align:left;margin:0}
+  .field select{width:100%;min-height:48px;padding:12px 40px 12px 14px;border:1px solid var(--line);border-radius:10px;font:inherit;font-size:.92rem;color:var(--ink);background:var(--white) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23585c3b' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 15px center;-webkit-appearance:none;appearance:none;cursor:pointer;transition:.2s}
+  .field select:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px rgba(88,92,59,.15)}
+  .field select:disabled{color:var(--muted);background-color:#f7f5ee;cursor:not-allowed}
+  .field.invalid select{border-color:#c0564b;box-shadow:0 0 0 3px rgba(192,86,75,.12)}
+  /* Wunschtag: waagerecht scrollbare Tagesauswahl, technisch eine Radio-Gruppe (Pfeiltasten, Screenreader) */
+  .daypick{border:0;min-width:0}
+  .daypick legend{display:block;padding:0;font-size:.78rem;font-weight:700;margin-bottom:6px;color:var(--ink)}
+  .days-wrap{display:flex;align-items:center;gap:6px}
+  .days{display:flex;gap:8px;flex:1;min-width:0;overflow-x:auto;scroll-snap-type:x proximity;scroll-padding:0 3px;overscroll-behavior-x:contain;padding:4px 3px 10px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+  .daypick .day{position:relative;flex:0 0 auto;scroll-snap-align:start;cursor:pointer;display:block;margin:0;font-size:1rem}
+  .day input{position:absolute;opacity:0;pointer-events:none}
+  .day span{display:flex;flex-direction:column;align-items:center;justify-content:center;width:60px;min-height:74px;padding:8px 2px;border:1.5px solid var(--line);border-radius:12px;background:var(--white);color:var(--ink);line-height:1.15;transition:.2s}
+  .day small{font-size:.68rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .day b{font-size:1.3rem;font-weight:800;margin:3px 0 2px}
+  .day.later span{border-style:dashed;width:76px}
+  .day.later b{font-size:.95rem;margin:4px 0}
+  .day:hover span{border-color:var(--green)}
+  .day input:checked+span{background:var(--green);border-color:var(--green);color:#fff}
+  .day input:checked+span small{color:rgba(255,255,255,.85)}
+  .day input:focus-visible+span{box-shadow:0 0 0 3px rgba(88,92,59,.35);border-color:var(--green)}
+  .daypick.invalid .day span{border-color:#c0564b}
+  .days-nav{display:none;flex:0 0 auto;width:34px;height:34px;margin-bottom:6px;border:1px solid var(--line);border-radius:50%;background:var(--white);color:var(--green);font-size:1.3rem;line-height:1;cursor:pointer;align-items:center;justify-content:center;transition:.2s}
+  .days-nav:hover{background:var(--green);color:#fff;border-color:var(--green)}
+  .days-nav:disabled{opacity:.35;cursor:default;background:var(--white);color:var(--green);border-color:var(--line)}
+  .slot-note{margin:-4px 0 16px}
   /* unter 16px zoomt iOS beim Antippen in das Feld */
-  @media(max-width:560px){.field input,.field textarea{font-size:16px}.form-row{gap:0}}
+  @media(max-width:560px){.field input,.field textarea,.field select{font-size:16px}.form-row{gap:0}}
 
   .review{background:#f0ecdf;border-radius:14px;padding:18px 20px;margin-top:4px}
   .review h5{font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;color:var(--green);margin-bottom:10px;font-weight:800}
@@ -332,6 +357,7 @@
   @media(min-width:561px){
     section{padding:88px 0}
     .form-row{grid-template-columns:1fr 1fr}
+    .days-nav{display:flex}
     .foot-grid{grid-template-columns:1fr 1fr}
     .gal-grid{grid-template-columns:repeat(3,1fr)}
     .cater-card{padding:38px}
@@ -578,10 +604,19 @@
         <div class="step-panel" data-panel="2">
           <h3 data-de="Termin &amp; Adresse" data-en="Date &amp; address">Termin & Adresse</h3>
           <p class="sub" data-de="Wann brauchst du dein Catering?" data-en="When do you need your catering?">Wann brauchst du dein Catering?</p>
+          <fieldset class="field daypick" id="dayField">
+            <legend data-de="Wunschtag" data-en="Preferred day">Wunschtag</legend>
+            <div class="days-wrap">
+              <button type="button" class="days-nav" id="daysPrev" tabindex="-1" aria-hidden="true">‹</button>
+              <div class="days" id="dayList"></div>
+              <button type="button" class="days-nav" id="daysNext" tabindex="-1" aria-hidden="true">›</button>
+            </div>
+          </fieldset>
           <div class="form-row">
-            <div class="field"><label data-de="Wunschdatum" data-en="Preferred date">Wunschdatum</label><input type="date" id="iDate" required></div>
-            <div class="field"><label data-de="Uhrzeit" data-en="Time">Uhrzeit</label><input type="time" id="iTime"></div>
+            <div class="field" id="laterField" hidden><label for="iDateLater" data-de="Anderes Datum" data-en="Other date">Anderes Datum</label><input type="date" id="iDateLater"></div>
+            <div class="field"><label for="iTime" data-de="Uhrzeit" data-en="Time">Uhrzeit</label><select id="iTime" aria-describedby="slotNote"></select></div>
           </div>
+          <p class="notes slot-note" id="slotNote" data-de="Bestellen kannst du rund um die Uhr. Don nimmt Bestellungen zwischen 8 und 18 Uhr an oder lehnt sie ab und meldet sich dann per E-Mail." data-en="You can order around the clock. Don accepts or declines orders between 8:00 and 18:00 and then gets back to you by email.">Bestellen kannst du rund um die Uhr. Don nimmt Bestellungen zwischen 8 und 18 Uhr an oder lehnt sie ab und meldet sich dann per E-Mail.</p>
           <div class="field" id="addrField" hidden><label data-de="Lieferadresse" data-en="Delivery address">Lieferadresse</label><input type="text" id="iAddr" data-de-ph="Straße, Nr., PLZ Kiel" data-en-ph="Street, no., ZIP Kiel" placeholder="Straße, Nr., PLZ Kiel"></div>
         </div>
 
@@ -707,6 +742,7 @@
   </div>
 </footer>
 
+<script src="assets/order-slots.js"></script>
 <script>
 (function(){
   var lang='de';function t(de,en){return lang==='en'?en:de;}
@@ -719,7 +755,7 @@
     document.querySelectorAll('[data-de-ph]').forEach(function(el){var v=el.getAttribute('data-'+l+'-ph');if(v!==null)el.setAttribute('placeholder',v);});
     document.querySelectorAll('.lang button').forEach(function(b){b.classList.toggle('active',b.getAttribute('data-lang')===l);});
     var tp=document.querySelector('.hours-list li.today .pill');if(tp)tp.textContent=t('Heute','Today');
-    renderCart();if(step===3)buildReview();
+    renderCart();renderDays();if(step===3)buildReview();
   }
   // Die Sprachwahl wird nur gespeichert, wenn sie ausdrücklich per Klick getroffen wird (§ 25 Abs. 2 Nr. 2 TDDDG).
   document.querySelectorAll('.lang button').forEach(function(b){b.addEventListener('click',function(){var l=b.getAttribute('data-lang');apply(l);try{localStorage.setItem('donsLang',l);}catch(e){}});});
@@ -792,7 +828,7 @@
     document.getElementById('rvSub').textContent=euro(c.subtotal);
     document.getElementById('rvDelRow').hidden=(c.delivery===0);
     document.getElementById('rvTotal').textContent=euro(c.total);
-    var when=document.getElementById('iDate').value+(document.getElementById('iTime').value?' · '+document.getElementById('iTime').value:'');
+    var date=currentDate(),when=date&&!isNaN(S.parse(date))?fmtDay(date)+(timeSel.value?' · '+timeSel.value+t(' Uhr',''):''):'';
     var parts=[method];if(when.trim())parts.push(when);
     if(method==='Lieferung'&&document.getElementById('iAddr').value)parts.push(document.getElementById('iAddr').value);
     document.getElementById('rvMeta').textContent=parts.join('  ·  ');
@@ -805,9 +841,82 @@
   }
   document.querySelectorAll('input[name="method"]').forEach(function(r){r.addEventListener('change',function(){setMethod(this.value);});});
 
-  var minDate=new Date(Date.now()+48*3600*1000);
+  /* ===== TERMIN: Tag und Uhrzeit (24 h), Regeln aus GET /api/order-slots ===== */
+  var S=window.DonsSlots,slotCfg=S.DEFAULTS,clockBase=null,clockAt=0,pickedDay='',pickedTime='';
+  var dayList=document.getElementById('dayList'),timeSel=document.getElementById('iTime');
+  var laterField=document.getElementById('laterField'),laterInput=document.getElementById('iDateLater');
+  var daysPrev=document.getElementById('daysPrev'),daysNext=document.getElementById('daysNext');
+  var WD={de:['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'],en:['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday']};
+  var MO={de:['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'],en:['January','February','March','April','May','June','July','August','September','October','November','December']};
   var pad=function(n){return String(n).padStart(2,'0');};
-  document.getElementById('iDate').min=minDate.getFullYear()+'-'+pad(minDate.getMonth()+1)+'-'+pad(minDate.getDate());
+  /* jetzt in Kieler Ortszeit (Uhr des Servers); ohne Server die Uhr des Browsers */
+  function nowMs(){
+    if(clockBase!==null)return clockBase+(Date.now()-clockAt);
+    var d=new Date();return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate(),d.getHours(),d.getMinutes());
+  }
+  function fmtDay(iso,long){
+    var d=new Date(S.parse(iso)),w=WD[lang][d.getUTCDay()],m=MO[lang][d.getUTCMonth()],n=d.getUTCDate(),y=d.getUTCFullYear();
+    if(lang==='en')return long?w+', '+n+' '+m+' '+y:w.slice(0,3)+', '+n+' '+m.slice(0,3)+' '+y;
+    return long?w+', '+n+'. '+m+' '+y:w.slice(0,2)+', '+pad(n)+'.'+pad(d.getUTCMonth()+1)+'.'+y;
+  }
+  function fmtClock(hm){return lang==='de'?hm.replace(/^0/,'').replace(/:00$/,''):hm;}
+  function currentDate(){return pickedDay==='later'?laterInput.value:pickedDay;}
+  function dayChip(value,top,mid,bottom,aria,cls){
+    var l=document.createElement('label');l.className='day'+(cls?' '+cls:'');
+    var i=document.createElement('input');i.type='radio';i.name='pday';i.value=value;i.checked=(value===pickedDay);i.setAttribute('aria-label',aria);
+    var s=document.createElement('span');
+    [['small',top],['b',mid],['small',bottom]].forEach(function(p){var e=document.createElement(p[0]);e.textContent=p[1];s.appendChild(e);});
+    l.appendChild(i);l.appendChild(s);return l;
+  }
+  function renderDays(){
+    var now=nowMs(),days=S.bookableDays(slotCfg,now);
+    if(pickedDay&&pickedDay!=='later'&&days.indexOf(pickedDay)<0)pickedDay='';
+    var scroll=dayList.scrollLeft;dayList.innerHTML='';
+    days.forEach(function(iso){
+      var d=new Date(S.parse(iso));
+      dayList.appendChild(dayChip(iso,WD[lang][d.getUTCDay()].slice(0,lang==='en'?3:2),String(d.getUTCDate()),MO[lang][d.getUTCMonth()].slice(0,3),fmtDay(iso,true)));
+    });
+    var first=days.length?S.parse(days[days.length-1])+864e5:now,last=Math.floor(now/864e5)*864e5+slotCfg.max_days*864e5;
+    laterInput.min=S.isoDate(first);laterInput.max=S.isoDate(last);
+    if(first<=last)dayList.appendChild(dayChip('later',t('Anderes','Other'),t('Datum','date'),t('wählen','…'),t('Anderes Datum wählen','Choose another date'),'later'));
+    else if(pickedDay==='later')pickedDay='';
+    laterField.hidden=(pickedDay!=='later');
+    dayList.scrollLeft=scroll;
+    renderTimes();updateDayNav();
+  }
+  function renderTimes(){
+    var date=currentDate(),list=(date&&!isNaN(S.parse(date)))?S.timesFor(slotCfg,date,nowMs()):[];
+    timeSel.innerHTML='';
+    var o=document.createElement('option');o.value='';
+    o.textContent=!date?t('Bitte zuerst einen Tag wählen','Please choose a day first'):slotCfg.time_required?t('Bitte wählen','Please choose'):t('Ohne feste Uhrzeit','No specific time');
+    timeSel.appendChild(o);
+    list.forEach(function(hm){var op=document.createElement('option');op.value=hm;op.textContent=hm+t(' Uhr','');timeSel.appendChild(op);});
+    timeSel.disabled=!date;
+    if(list.indexOf(pickedTime)>=0)timeSel.value=pickedTime;
+  }
+  function renderNote(){
+    var n=document.getElementById('slotNote'),a=slotCfg.decision_start,b=slotCfg.decision_end;
+    n.setAttribute('data-de','Bestellen kannst du rund um die Uhr. Don nimmt Bestellungen zwischen '+a.replace(/^0/,'').replace(/:00$/,'')+' und '+b.replace(/^0/,'').replace(/:00$/,'')+' Uhr an oder lehnt sie ab und meldet sich dann per E-Mail.');
+    n.setAttribute('data-en','You can order around the clock. Don accepts or declines orders between '+a+' and '+b+' and then gets back to you by email.');
+    n.textContent=n.getAttribute('data-'+lang);
+  }
+  function updateDayNav(){daysPrev.disabled=dayList.scrollLeft<=4;daysNext.disabled=dayList.scrollLeft+dayList.clientWidth>=dayList.scrollWidth-4;}
+  dayList.addEventListener('scroll',updateDayNav,{passive:true});
+  [daysPrev,daysNext].forEach(function(b,k){b.addEventListener('click',function(){dayList.scrollBy({left:(k?1:-1)*dayList.clientWidth*.8,behavior:'smooth'});});});
+  dayList.addEventListener('change',function(e){
+    pickedDay=e.target.value;laterField.hidden=(pickedDay!=='later');clearInvalid();
+    e.target.closest('.day').scrollIntoView({block:'nearest',inline:'nearest'});
+    renderTimes();
+  });
+  laterInput.addEventListener('change',function(){clearInvalid();renderTimes();});
+  timeSel.addEventListener('change',function(){pickedTime=timeSel.value;clearInvalid();});
+  fetch('api/order-slots',{cache:'no-store'})
+    .then(function(r){return r.ok?r.json():null;})
+    .then(function(c){
+      if(!c||S.toMin(c.slot_start)===null||S.toMin(c.slot_end)===null||isNaN(S.parse(c.now)))return;
+      slotCfg=c;clockBase=S.parse(c.now);clockAt=Date.now();renderNote();renderDays();
+    })
+    .catch(function(){});
 
   function render(scroll){
     panels.forEach(function(p){p.classList.toggle('active',p.getAttribute('data-panel')===String(step));});
@@ -815,6 +924,7 @@
     stepEls.forEach(function(s){var n=+s.getAttribute('data-step');s.classList.toggle('active',n===step);s.classList.toggle('done',n<step);});
     btnBack.hidden=(step===1);btnNext.hidden=(step===TOTAL);btnSubmit.hidden=(step!==TOTAL);
     hint.classList.remove('show');
+    if(step===2)renderDays();
     if(step===3)buildReview();
     if(scroll){var c=document.getElementById('caterCard');var y=c.getBoundingClientRect().top+window.pageYOffset-90;window.scrollTo({top:y,behavior:'smooth'});}
   }
@@ -826,8 +936,18 @@
     clearInvalid();
     if(s===1){var c=collect();if(c.items.length===0){showHint(t('Bitte wähle mindestens ein Produkt aus.','Please select at least one product.'));return false;}
       if(c.subtotal>0&&c.subtotal<MIN_ORDER){showHint(t('Mindestbestellwert 50 € (Waren) – bitte lege noch etwas dazu.','Minimum order €50 (goods) – please add a bit more.'));return false;}return true;}
-    if(s===2){if(!document.getElementById('iDate').value){markInvalid('iDate');showHint(t('Bitte ein Wunschdatum wählen.','Please choose a date.'));return false;}
-      if(new Date(document.getElementById('iDate').value+'T'+(document.getElementById('iTime').value||'23:59'))<new Date(Date.now()+48*3600*1000)){markInvalid('iDate');showHint(t('Bitte mindestens 48 Stunden im Voraus bestellen.','Please order at least 48 hours in advance.'));return false;}
+    if(s===2){var err=S.check(slotCfg,nowMs(),currentDate(),timeSel.value),h=slotCfg.lead_hours;
+      if(err){
+        var msgs={date:[pickedDay==='later'?'Bitte ein Datum eingeben.':'Bitte einen Wunschtag wählen.',pickedDay==='later'?'Please enter a date.':'Please choose a day.'],
+          time:['Bitte eine Uhrzeit aus der Liste wählen.','Please choose a time from the list.'],
+          time_required:['Bitte eine Uhrzeit wählen.','Please choose a time.'],
+          lead:['Bitte mindestens '+h+' Stunden im Voraus bestellen.','Please order at least '+h+' hours in advance.'],
+          far:['Bestellungen sind höchstens '+slotCfg.max_days+' Tage im Voraus möglich. Bitte ruf uns an.','Orders are possible at most '+slotCfg.max_days+' days ahead. Please call us.']};
+        markInvalid(err==='time'||err==='time_required'?'iTime':pickedDay==='later'?'iDateLater':'dayList');
+        showHint(t(msgs[err][0],msgs[err][1]));
+        if(err==='lead')renderDays();
+        return false;
+      }
       if(method==='Lieferung'&&!document.getElementById('iAddr').value){markInvalid('iAddr');showHint(t('Bitte Lieferadresse angeben.','Please enter a delivery address.'));return false;}return true;}
     return true;
   }
@@ -861,8 +981,8 @@
       email:em.value,
       phone:document.getElementById('iPhone').value,
       method:method,
-      pickup_date:document.getElementById('iDate').value,
-      pickup_time:document.getElementById('iTime').value,
+      pickup_date:currentDate(),
+      pickup_time:timeSel.value,
       address:(method==='Lieferung')?document.getElementById('iAddr').value:'',
       message:document.getElementById('iMsg').value,
       items:c.items.map(function(it){return {name:it.name,qty:it.qty,unit_price:it.req?null:(it.line/it.qty)};}),

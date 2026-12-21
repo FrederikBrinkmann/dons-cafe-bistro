@@ -130,7 +130,9 @@ def send_customer_receipt(order, business_name: str) -> bool:
     """Eingangsbestätigung direkt nach dem Absenden (§ 312i BGB), noch keine Annahme."""
     lines = [
         f"Hallo {order.customer_name},", "",
-        f"deine Bestellung #{order.id} ist bei uns eingegangen. Don prüft sie und meldet sich per E-Mail.",
+        f"deine Bestellung #{order.id} ist bei uns eingegangen. Don prüft sie und meldet sich per E-Mail"
+        f" (Annahme oder Absage zwischen {current_app.config.get('ORDER_DECISION_START', '08:00')}"
+        f" und {current_app.config.get('ORDER_DECISION_END', '18:00')} Uhr).",
         "Diese Nachricht ist noch keine Annahme der Bestellung.", "",
         f"{order.method} am {'.'.join(reversed(order.pickup_date.split('-')))}"
         + (f" um {order.pickup_time} Uhr" if order.pickup_time else ""),

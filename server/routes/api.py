@@ -4,7 +4,8 @@ import time
 
 from flask import Blueprint, current_app, jsonify, request
 
-from ..services.orders import ValidationError, create_order, validate_and_normalize
+from ..services.orders import (ValidationError, create_order, local_now, slot_rules,
+                               validate_and_normalize)
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +35,16 @@ def _too_many_orders() -> bool:
             return True
         hits.append(now)
         return False
+
+
+@api_bp.get("/order-slots")
+def order_slots():
+    """Terminregeln für das Bestellformular; der Browser rechnet damit die Auswahl aus."""
+    config = current_app.config
+    response = jsonify(slot_rules().public(local_now(), config.get("ORDER_DECISION_START", "08:00"),
+                                           config.get("ORDER_DECISION_END", "18:00")))
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @api_bp.post("/orders")

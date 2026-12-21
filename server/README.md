@@ -87,6 +87,21 @@ Danach ist die Website unter `http://127.0.0.1:8000` erreichbar.
 
 `.env` mit den Zugangsdaten eures Mail-Providers befüllen (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`). Ohne `SMTP_USER` wird der Mailversand übersprungen (nur geloggt), die Website funktioniert aber weiter.
 
+## Bestelltermine
+
+Bestellen geht rund um die Uhr und an jedem Tag; ob Don annimmt, entscheidet er danach per Matrix.
+Das Formular zeigt die nächsten `ORDER_DAYS_SHOWN` buchbaren Tage als Auswahlleiste (plus „Anderes
+Datum“ bis `ORDER_MAX_DAYS_AHEAD` Tage im Voraus) und die Uhrzeiten von `ORDER_SLOT_START` bis
+`ORDER_SLOT_END` (einschließlich) im Raster `ORDER_SLOT_STEP_MIN`, immer im 24-Stunden-Format.
+Am ersten Tag erscheinen nur Uhrzeiten nach Ablauf von `LEAD_TIME_HOURS`; ein Tag ohne freie Uhrzeit
+wird nicht angeboten. `ORDER_TIME_REQUIRED=true` macht die Uhrzeit zur Pflicht; ohne Uhrzeit zählt
+für die Vorlaufzeit die letzte Uhrzeit des Tages.
+
+Die Regeln liefert `GET /api/order-slots` an das Formular (`assets/order-slots.js`); `services/slots.py`
+prüft jede Bestellung trotzdem selbst. `ORDER_DECISION_START`/`ORDER_DECISION_END` (Standard 08:00
+bis 18:00) erscheinen als Hinweis im Formular und in der Eingangsbestätigung, wann Don Bestellungen
+annimmt oder ablehnt; technisch gesperrt wird außerhalb davon nichts.
+
 ## Rechnungen und E-Rechnung (XRechnung)
 
 `services/einvoice.py` berechnet Netto, USt. und Brutto je Steuersatz; die PDF-Rechnung

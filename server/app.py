@@ -10,6 +10,7 @@ from .extensions import db
 from .models import Order
 from .routes.api import api_bp
 from .routes.site import site_bp
+from .services.slots import SlotRules, to_minutes
 
 
 def _load_business_info(path: Path) -> dict:
@@ -53,6 +54,12 @@ def create_app(config_class: type = Config) -> Flask:
     db.init_app(app)
 
     app.config["BUSINESS_INFO"] = _load_business_info(app.config["BUSINESS_DATA_FILE"])
+
+    # Fehler in den Terminregeln (.env) sofort beim Start melden, nicht erst bei der ersten Bestellung.
+    SlotRules.from_config(app.config)
+    for key in ("ORDER_DECISION_START", "ORDER_DECISION_END"):
+        if to_minutes(app.config.get(key, "")) is None:
+            raise ValueError(f"{key}: bitte als HH:MM angeben.")
 
     app.register_blueprint(site_bp)
     app.register_blueprint(api_bp)

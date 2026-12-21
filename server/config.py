@@ -46,6 +46,19 @@ class Config:
     ORDER_RATE_LIMIT = int(os.getenv("ORDER_RATE_LIMIT", "5"))
     LEAD_TIME_HOURS = int(os.getenv("LEAD_TIME_HOURS", "48"))
 
+    # Bestelltermine (services/slots.py). Bestellen geht rund um die Uhr; wählbar sind die
+    # Uhrzeiten START bis END (einschließlich) im Raster STEP_MIN. Ohne Angabe der ganze Tag.
+    ORDER_SLOT_START = os.getenv("ORDER_SLOT_START", "00:00")
+    ORDER_SLOT_END = os.getenv("ORDER_SLOT_END", "23:45")
+    ORDER_SLOT_STEP_MIN = int(os.getenv("ORDER_SLOT_STEP_MIN", "15"))
+    ORDER_TIME_REQUIRED = _bool("ORDER_TIME_REQUIRED", "false")
+    ORDER_DAYS_SHOWN = int(os.getenv("ORDER_DAYS_SHOWN", "60"))  # Tage in der Auswahlleiste
+    ORDER_MAX_DAYS_AHEAD = int(os.getenv("ORDER_MAX_DAYS_AHEAD", "365"))
+    # Zeitraum, in dem Don Bestellungen annimmt oder ablehnt; erscheint im Formular und in
+    # der Eingangsbestätigung. Technisch gesperrt wird außerhalb davon nichts.
+    ORDER_DECISION_START = os.getenv("ORDER_DECISION_START", "08:00")
+    ORDER_DECISION_END = os.getenv("ORDER_DECISION_END", "18:00")
+
     BUSINESS_DATA_FILE = SERVER_DIR / "data" / "business.yaml"
 
     # Rechnungsangaben (§ 14 UStG, XRechnung). Nur in .env auf dem Server, nicht im Repo.

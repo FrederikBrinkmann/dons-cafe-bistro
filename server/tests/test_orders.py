@@ -50,7 +50,7 @@ def test_server_sets_price_and_delivery_fee(app):
 def test_lead_time(app):
     now = datetime.now(orders.LOCAL_TZ).replace(tzinfo=None)
     first_day = (now + timedelta(hours=48)).strftime("%Y-%m-%d")
-    if now.strftime("%H:%M") < "23:58":
+    if now.strftime("%H:%M") < "23:44":  # ohne Uhrzeit zählt die letzte wählbare (23:45)
         assert post(app, pickup_date=first_day, pickup_time="").status_code == 201
     assert post(app, pickup_date=(now + timedelta(days=1)).strftime("%Y-%m-%d")).status_code == 400
 
@@ -82,6 +82,7 @@ def test_receipt_and_mail_failure_warning(app, monkeypatch):
     order_id = post(app).get_json()["order_id"]
     receipt = [m for m in mails if m[1] == ["einkauf@example.org"]][0]
     assert "erhalten" in receipt[0] and "keine Annahme" in receipt[2] and "94,50 €" in receipt[2]
+    assert "zwischen 08:00 und 18:00 Uhr" in receipt[2]
     with app.app_context():
         assert asyncio.run(orders.confirm_order(db.session.get(Order, order_id)))
     assert "NICHT gesendet" in notes[0]  # _send lieferte nicht True

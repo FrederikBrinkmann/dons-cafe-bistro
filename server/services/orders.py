@@ -7,7 +7,7 @@ nur `current_app` für Config/Logging.
 import json
 import logging
 import re
-from datetime import datetime, timedelta
+from datetime import datetime
 from functools import lru_cache
 from html import unescape
 from pathlib import Path
@@ -18,6 +18,7 @@ from flask import current_app
 from . import email as email_service
 from . import invoice as invoice_service
 from . import matrix_chat
+from .slots import SlotError, SlotRules
 from ..extensions import db
 from ..models import Order
 
@@ -32,6 +33,15 @@ class ValidationError(Exception):
     def __init__(self, message: str):
         super().__init__(message)
         self.message = message
+
+
+def local_now() -> datetime:
+    """Jetzt in Kiel, ohne Zeitzone (der Container läuft in UTC)."""
+    return datetime.now(LOCAL_TZ).replace(tzinfo=None)
+
+
+def slot_rules() -> SlotRules:
+    return SlotRules.from_config(current_app.config)
 
 
 def _business_name() -> str:
@@ -96,18 +106,10 @@ def validate_and_normalize(data: dict) -> dict:
 
     pickup_date = str(data.get("pickup_date") or "").strip()
     pickup_time = str(data.get("pickup_time") or "").strip()
-    if not pickup_date:
-        raise ValidationError("Bitte wähle ein Wunschdatum.")
     try:
-        # Ohne Uhrzeit zählt das Ende des Tages, sonst wäre der früheste wählbare Tag nie buchbar.
-        when = datetime.strptime(pickup_date + " " + (pickup_time or "23:59"), "%Y-%m-%d %H:%M")
-    except ValueError:
-        raise ValidationError("Ungültiges Datum/Uhrzeit.")
-
-    lead_hours = current_app.config.get("LEAD_TIME_HOURS", 48)
-    now = datetime.now(LOCAL_TZ).replace(tzinfo=None)  # der Container läuft in UTC
-    if when < now + timedelta(hours=lead_hours):
-        raise ValidationError(f"Bitte mindestens {lead_hours} Stunden im Voraus bestellen.")
+        slot_rules().check(pickup_date, pickup_time, local_now())
+    except SlotError as exc:
+        raise ValidationError(str(exc))
 
     billing = _billing_fields(data)
 
