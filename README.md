@@ -7,7 +7,7 @@ Mobile-first optimierte Website für Don's Café & Bistro, Kiel, mit Online-Best
 
 ```
 index.html            → die komplette Website (HTML, CSS, JS in einer Datei), mobile-first
-agb.html               → Allgemeine Geschäftsbedingungen (Muster, juristisch prüfen!)
+agb.html               → Allgemeine Geschäftsbedingungen (/agb)
 impressum.html         → Impressum (/impressum)
 datenschutz.html       → Datenschutzerklärung (/datenschutz)
 assets/                → verwendete Bilder (komprimiert), Originale in assets/_originals/
@@ -50,8 +50,8 @@ dann nicht (der Bestell-Button ruft `/api/orders` auf, das gibt es nur über das
    ablegen — sie werden dann automatisch genutzt. Solange sie fehlen, laufen die
    selbst gehosteten Fallbacks Mulish bzw. Permanent Marker (`assets/fonts/fonts.css`).
    Bitte keine Schriften oder Karten von Google o. Ä. extern einbinden (Datenschutz).
-3. **AGB & Impressum juristisch prüfen lassen** — beide enthalten bewusst markierte
-   Platzhalter (`agb.html`, `impressum.html`), u. a. Steuerdaten und Widerrufsrecht.
+3. **AGB & Impressum** sind fertig formuliert (keine Platzhalter mehr). Eine anwaltliche
+   bzw. steuerliche Durchsicht (Widerrufsrecht, „inkl. USt.“) bleibt empfehlenswert.
 
 ## Catering-Eckdaten (in index.html hinterlegt)
 
