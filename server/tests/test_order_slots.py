@@ -12,8 +12,8 @@ from server.services.slots import SlotError, SlotRules
 from server.tests.test_einvoice import TestConfig, order_payload
 
 JS_FILE = TestConfig.SITE_DIR / "assets" / "order-slots.js"
-DAYTIME = {"ORDER_SLOT_START": "08:00", "ORDER_SLOT_END": "18:00", "ORDER_SLOT_STEP_MIN": 15}
-WHOLE_DAY = {"ORDER_SLOT_START": "00:00", "ORDER_SLOT_END": "23:45"}
+DAYTIME = {"ORDER_SLOT_START": "08:00", "ORDER_SLOT_END": "18:00", "ORDER_SLOT_STEP_MIN": 30}
+WHOLE_DAY = {"ORDER_SLOT_START": "00:00", "ORDER_SLOT_END": "23:45", "ORDER_SLOT_STEP_MIN": 15}
 
 
 def rules(**config) -> SlotRules:
@@ -29,7 +29,7 @@ def app():
 def test_default_is_8_to_18_in_24h_format():
     times = rules().times()
     assert times == rules(**DAYTIME).times()
-    assert (len(times), times[0], times[1], times[-1]) == (41, "08:00", "08:15", "18:00")
+    assert (len(times), times[0], times[1], times[-1]) == (21, "08:00", "08:30", "18:00")
     assert "13:30" in times and not any("AM" in t or "PM" in t for t in times)
 
 
@@ -40,8 +40,8 @@ def test_whole_day_can_be_configured():
 
 def test_window_includes_end_and_follows_step():
     times = rules(**DAYTIME).times()
-    assert (len(times), times[0], times[-1]) == (41, "08:00", "18:00")
-    assert "07:45" not in times and "18:15" not in times
+    assert (len(times), times[0], times[-1]) == (21, "08:00", "18:00")
+    assert "07:30" not in times and "18:30" not in times and "08:15" not in times
     assert rules(ORDER_SLOT_START="08:00", ORDER_SLOT_END="18:00", ORDER_SLOT_STEP_MIN=45).times()[-1] == "17:45"
 
 
@@ -64,17 +64,19 @@ def test_bad_config_is_refused(config):
 def test_first_day_offers_only_times_after_lead_time():
     r = rules(**DAYTIME)
     now = datetime(2026, 12, 21, 14, 5)  # Montag
-    assert r.times_for(date(2026, 12, 23), now)[:2] == ["14:15", "14:30"]
+    assert r.times_for(date(2026, 12, 23), now)[:2] == ["14:30", "15:00"]
     assert r.times_for(date(2026, 12, 24), now)[0] == "08:00"
     assert r.bookable_days(now, 3) == [date(2026, 12, 23), date(2026, 12, 24), date(2026, 12, 25)]
     # Ohne Uhrzeit zählt die erste Uhrzeit des Tages: Am angebrochenen ersten Tag (08:00 läge
     # vor Ablauf der 48 Stunden) muss der Kunde eine Uhrzeit wählen und erfährt die früheste.
-    with pytest.raises(SlotError, match="frühestens um 14:15 Uhr"):
+    with pytest.raises(SlotError, match="frühestens um 14:30 Uhr"):
         r.check("2026-12-23", "", now)
     assert r.check("2026-12-24", "", now) == datetime(2026, 12, 24, 8, 0)
     with pytest.raises(SlotError, match="48 Stunden"):
         r.check("2026-12-23", "14:00", now)
-    r.check("2026-12-23", "14:15", now)
+    with pytest.raises(SlotError, match="30-Minuten-Takt"):
+        r.check("2026-12-23", "14:15", now)
+    r.check("2026-12-23", "14:30", now)
 
 
 def test_day_without_free_time_is_not_offered():
@@ -114,7 +116,7 @@ def test_order_slots_endpoint(app):
     assert response.status_code == 200 and response.headers["Cache-Control"] == "no-store"
     assert {key: data[key] for key in ("slot_start", "slot_end", "slot_step_min", "lead_hours",
                                        "time_required")} == {
-        "slot_start": "08:00", "slot_end": "18:00", "slot_step_min": 15, "lead_hours": 48,
+        "slot_start": "08:00", "slot_end": "18:00", "slot_step_min": 30, "lead_hours": 48,
         "time_required": False}
     assert set(data) == {"now", "lead_hours", "slot_start", "slot_end", "slot_step_min", "time_required",
                          "days_shown", "max_days"}
@@ -122,12 +124,12 @@ def test_order_slots_endpoint(app):
 
 
 def test_server_enforces_slots_on_orders(app):
-    """Standard 08:00 bis 18:00 einschließlich: 07:45 und 18:15 lehnt der Server ab."""
+    """Standard 08:00 bis 18:00 einschließlich im 30-Minuten-Raster: 07:30, 18:30 und 10:15 lehnt der Server ab."""
     client = app.test_client()
     day = (datetime.now() + timedelta(days=5)).strftime("%Y-%m-%d")
     for good in ("08:00", "18:00"):
         assert client.post("/api/orders", json=order_payload(pickup_date=day, pickup_time=good)).status_code == 201
-    for bad in ("07:45", "18:15", "07:00", "00:00", "23:45", "10:10", "10:00:00"):
+    for bad in ("07:45", "18:15", "07:30", "18:30", "10:15", "07:00", "00:00", "23:45", "10:10", "10:00:00"):
         response = client.post("/api/orders", json=order_payload(pickup_date=day, pickup_time=bad))
         assert response.status_code == 400 and "Uhrzeit" in response.get_json()["error"]
     app.config["ORDER_TIME_REQUIRED"] = True

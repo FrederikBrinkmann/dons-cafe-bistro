@@ -98,7 +98,7 @@ Das Formular zeigt die nächsten `ORDER_DAYS_SHOWN` (Standard 21) buchbaren Tage
 darunter öffnet „Anderes Datum im Kalender wählen“ einen Kalender für alle buchbaren Tage bis
 `ORDER_MAX_DAYS_AHEAD` Tage im Voraus. Uhrzeiten gibt es von `ORDER_SLOT_START` bis
 `ORDER_SLOT_END` (einschließlich, Standard 08:00 bis 18:00 Uhr, jeden Tag) im Raster
-`ORDER_SLOT_STEP_MIN` (Standard 15 Minuten), immer im 24-Stunden-Format und nach Tageszeit
+`ORDER_SLOT_STEP_MIN` (Standard 30 Minuten), immer im 24-Stunden-Format und nach Tageszeit
 gruppiert; der Server lehnt andere Uhrzeiten ab. Am ersten Tag erscheinen nur Uhrzeiten nach
 Ablauf von `LEAD_TIME_HOURS`; ein Tag ohne freie Uhrzeit wird nicht angeboten.
 `ORDER_TIME_REQUIRED=true` macht die Uhrzeit zur Pflicht. Ohne Uhrzeit zählt für die Vorlaufzeit

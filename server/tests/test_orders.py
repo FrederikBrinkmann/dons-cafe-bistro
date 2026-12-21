@@ -52,9 +52,10 @@ def test_lead_time(app, monkeypatch):
     monkeypatch.setattr(orders, "local_now", lambda: datetime(2026, 12, 21, 14, 5))
     # angebrochener erster Tag: ohne Uhrzeit nicht, mit einer freien Uhrzeit schon
     response = post(app, pickup_date="2026-12-23", pickup_time="")
-    assert response.status_code == 400 and "frühestens um 14:15 Uhr" in response.get_json()["error"]
+    assert response.status_code == 400 and "frühestens um 14:30 Uhr" in response.get_json()["error"]
     assert post(app, pickup_date="2026-12-23", pickup_time="14:00").status_code == 400
-    assert post(app, pickup_date="2026-12-23", pickup_time="14:15").status_code == 201
+    assert post(app, pickup_date="2026-12-23", pickup_time="14:15").status_code == 400  # nicht im 30-Minuten-Raster
+    assert post(app, pickup_date="2026-12-23", pickup_time="14:30").status_code == 201
     assert post(app, pickup_date="2026-12-22").status_code == 400
     assert post(app, pickup_date="2026-12-24", pickup_time="").status_code == 201
     # Montag 20:00: Mittwoch ist nach 18:00 nicht mehr buchbar, Donnerstag ganz

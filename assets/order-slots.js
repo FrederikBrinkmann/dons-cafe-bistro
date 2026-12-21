@@ -5,7 +5,7 @@
 (function(root){
   'use strict';
   var DAY=864e5,MIN=6e4;
-  var DEFAULTS={lead_hours:48,slot_start:'08:00',slot_end:'18:00',slot_step_min:15,time_required:false,
+  var DEFAULTS={lead_hours:48,slot_start:'08:00',slot_end:'18:00',slot_step_min:30,time_required:false,
     days_shown:21,max_days:365};
 
   function pad(n){return (n<10?'0':'')+n;}

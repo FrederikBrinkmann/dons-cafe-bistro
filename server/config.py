@@ -58,7 +58,7 @@ class Config:
     # Tag schon zu früh, muss eine Uhrzeit gewählt werden.
     ORDER_SLOT_START = os.getenv("ORDER_SLOT_START", "08:00")
     ORDER_SLOT_END = os.getenv("ORDER_SLOT_END", "18:00")
-    ORDER_SLOT_STEP_MIN = int(os.getenv("ORDER_SLOT_STEP_MIN", "15"))
+    ORDER_SLOT_STEP_MIN = int(os.getenv("ORDER_SLOT_STEP_MIN", "30"))
     ORDER_TIME_REQUIRED = _bool("ORDER_TIME_REQUIRED", "false")
     ORDER_DAYS_SHOWN = int(os.getenv("ORDER_DAYS_SHOWN", "21"))  # Tage in der Leiste, später per Kalender
     ORDER_MAX_DAYS_AHEAD = int(os.getenv("ORDER_MAX_DAYS_AHEAD", "365"))

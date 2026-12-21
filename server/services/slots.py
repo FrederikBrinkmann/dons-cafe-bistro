@@ -44,7 +44,7 @@ class SlotRules:
         """Liest die Regeln aus der Flask-Config; ValueError bei unsinnigen Werten."""
         start = to_minutes(config.get("ORDER_SLOT_START", "08:00"))
         end = to_minutes(config.get("ORDER_SLOT_END", "18:00"))
-        step = int(config.get("ORDER_SLOT_STEP_MIN", 15))
+        step = int(config.get("ORDER_SLOT_STEP_MIN", 30))
         if start is None or end is None or start > end:
             raise ValueError("ORDER_SLOT_START/ORDER_SLOT_END: bitte HH:MM angeben, Beginn vor Ende.")
         if not 1 <= step <= 24 * 60:
