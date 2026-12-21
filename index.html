@@ -621,7 +621,7 @@
             <div class="field" id="laterField" hidden><label for="iDateLater" data-de="Datum aus dem Kalender" data-en="Date from calendar">Datum aus dem Kalender</label><input type="date" id="iDateLater"></div>
             <div class="field"><label for="iTime" data-de="Uhrzeit" data-en="Time">Uhrzeit</label><select id="iTime" aria-describedby="slotNote"></select></div>
           </div>
-          <p class="notes slot-note" id="slotNote" data-de="Termine frühestens 48 Stunden im Voraus. Bestellen kannst du rund um die Uhr. Don nimmt Bestellungen zwischen 8 und 18 Uhr an oder lehnt sie ab und meldet sich dann per E-Mail." data-en="Dates at least 48 hours ahead. You can order around the clock. Don accepts or declines orders between 8:00 and 18:00 and then gets back to you by email.">Termine frühestens 48 Stunden im Voraus. Bestellen kannst du rund um die Uhr. Don nimmt Bestellungen zwischen 8 und 18 Uhr an oder lehnt sie ab und meldet sich dann per E-Mail.</p>
+          <p class="notes slot-note" id="slotNote" data-de="Abholung und Lieferung täglich zwischen 8 und 18&nbsp;Uhr, frühestens 48&nbsp;Stunden im Voraus. Bestellen kannst du rund um die Uhr – Don bestätigt deine Bestellung per E-Mail." data-en="Pickup and delivery daily between 08:00 and 18:00, at least 48 hours ahead. You can order around the clock – Don confirms your order by email.">Abholung und Lieferung täglich zwischen 8 und 18&nbsp;Uhr, frühestens 48&nbsp;Stunden im Voraus. Bestellen kannst du rund um die Uhr – Don bestätigt deine Bestellung per E-Mail.</p>
           <div class="field" id="addrField" hidden><label data-de="Lieferadresse" data-en="Delivery address">Lieferadresse</label><input type="text" id="iAddr" data-de-ph="Straße, Nr., PLZ Kiel" data-en-ph="Street, no., ZIP Kiel" placeholder="Straße, Nr., PLZ Kiel"></div>
         </div>
 
@@ -904,9 +904,11 @@
     if(timeLost)option(timeSel,'',t('Bitte neu wählen','Please choose again')+from).disabled=true;
     if(date&&!partial&&!slotCfg.time_required)option(timeSel,'',t('Ohne feste Uhrzeit','No specific time'));
     else if(date&&!timeLost)option(timeSel,'',t('Bitte wählen','Please choose')+from);
-    var grouped=list.length>12&&partOf(list[0])!==partOf(list[list.length-1]),group=null,part=-1;
-    list.forEach(function(hm){
-      if(grouped&&partOf(hm)!==part){part=partOf(hm);group=document.createElement('optgroup');group.label=t(DAYPARTS[part][1],DAYPARTS[part][2]);timeSel.appendChild(group);}
+    /* eine einzelne letzte Uhrzeit (z. B. 18:00) bekommt keine eigene Gruppe „Abends“ */
+    var parts=list.map(partOf),n=parts.length;if(n>1&&parts[n-1]!==parts[n-2])parts[n-1]=parts[n-2];
+    var grouped=n>12&&parts[0]!==parts[n-1],group=null,part=-1;
+    list.forEach(function(hm,i){
+      if(grouped&&parts[i]!==part){part=parts[i];group=document.createElement('optgroup');group.label=t(DAYPARTS[part][1],DAYPARTS[part][2]);timeSel.appendChild(group);}
       option(grouped?group:timeSel,hm,hm+t(' Uhr',''));
     });
     timeSel.disabled=!date;
@@ -918,11 +920,12 @@
     showHint(t('Die gewählte Uhrzeit '+pickedTime+' Uhr ist an diesem Tag nicht frei. Bitte wähle eine andere.','The chosen time '+pickedTime+' is not available on this day. Please choose another one.'));
     return true;
   }
+  /* Hinweis unter dem Termin aus denselben Regeln wie die Auswahl (Uhrzeiten, Vorlaufzeit) */
   function renderNote(){
-    var n=document.getElementById('slotNote'),a=slotCfg.decision_start,b=slotCfg.decision_end;
-    var h=slotCfg.lead_hours;
-    n.setAttribute('data-de','Termine frühestens '+h+' Stunden im Voraus. Bestellen kannst du rund um die Uhr. Don nimmt Bestellungen zwischen '+a.replace(/^0/,'').replace(/:00$/,'')+' und '+b.replace(/^0/,'').replace(/:00$/,'')+' Uhr an oder lehnt sie ab und meldet sich dann per E-Mail.');
-    n.setAttribute('data-en','Dates at least '+h+' hours ahead. You can order around the clock. Don accepts or declines orders between '+a+' and '+b+' and then gets back to you by email.');
+    var n=document.getElementById('slotNote'),a=slotCfg.slot_start,b=slotCfg.slot_end,h=slotCfg.lead_hours;
+    function de(hm){return hm.replace(/^0/,'').replace(/:00$/,'');}
+    n.setAttribute('data-de','Abholung und Lieferung täglich zwischen '+de(a)+' und '+de(b)+'\u00a0Uhr, frühestens '+h+'\u00a0Stunden im Voraus. Bestellen kannst du rund um die Uhr – Don bestätigt deine Bestellung per E-Mail.');
+    n.setAttribute('data-en','Pickup and delivery daily between '+a+' and '+b+', at least '+h+' hours ahead. You can order around the clock – Don confirms your order by email.');
     n.textContent=n.getAttribute('data-'+lang);
   }
   function updateDayNav(){daysPrev.disabled=dayList.scrollLeft<=4;daysNext.disabled=dayList.scrollLeft+dayList.clientWidth>=dayList.scrollWidth-4;}

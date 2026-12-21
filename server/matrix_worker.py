@@ -1,8 +1,6 @@
 """Eigenständiger Dauerprozess: verbindet sich per Matrix-Sync mit dem Homeserver
 und wartet auf ✅/❌-Reaktionen des Chefs auf Bestellnachrichten.
 
-Außerhalb der Annahmezeit (ORDER_DECISION_START/END) wird eine Reaktion nur vorgemerkt
-und zu Beginn der nächsten Annahmezeit ausgeführt (orders.run_due_decisions, jede Minute).
 Textbefehle des Chefs im Raum: „storno 57“ storniert eine bestätigte Bestellung
 (mit Stornorechnung), „rechnung 57“ schickt die abgelegte Rechnung (erneut).
 
@@ -22,7 +20,7 @@ from .app import create_app
 from .extensions import db
 from .models import Order
 from .services import matrix_chat
-from .services.orders import CONFIRM, REJECT, cancel_order, decide, run_due_decisions, send_invoice
+from .services.orders import cancel_order, confirm_order, reject_order, send_invoice
 
 log = logging.getLogger(__name__)
 
@@ -31,7 +29,6 @@ NEXT_BATCH_FILE = Path(__file__).resolve().parent / "instance" / "matrix_next_ba
 CONFIRM_EMOJI = {"✅", "👍", "+1"}
 REJECT_EMOJI = {"❌", "👎", "-1"}
 COMMAND = re.compile(r"\s*(storno|rechnung)\s*#?\s*([0-9]+)\s*", re.IGNORECASE)
-DUE_CHECK_SECONDS = 60
 
 
 def _load_next_batch() -> str | None:
@@ -78,10 +75,12 @@ async def run_forever() -> None:
                 # Clients (z. B. Element) hängen oft den Variation-Selector U+FE0F an
                 # Emoji an ("✅️" statt "✅") — beim Vergleich entfernen, sonst matcht nichts.
                 key = event.key.replace("️", "")
-                action = CONFIRM if key in CONFIRM_EMOJI else REJECT if key in REJECT_EMOJI else None
-                if action:
-                    result = await decide(order, action, matrix_client=client)
-                    log.info("Bestellung #%s per Matrix-Reaktion (%s): %s %s.", order.id, event.key, action, result)
+                if key in CONFIRM_EMOJI:
+                    await confirm_order(order, matrix_client=client)
+                    log.info("Bestellung #%s per Matrix-Reaktion (%s) bestätigt.", order.id, event.key)
+                elif key in REJECT_EMOJI:
+                    await reject_order(order, matrix_client=client)
+                    log.info("Bestellung #%s per Matrix-Reaktion (%s) abgelehnt.", order.id, event.key)
 
         started_ms = int(time.time() * 1000)
 
@@ -128,20 +127,8 @@ async def run_forever() -> None:
                 if client.next_batch:
                     _save_next_batch(client.next_batch)
 
-        async def periodic_due_decisions() -> None:
-            while True:
-                try:
-                    with app.app_context():
-                        done = await run_due_decisions(matrix_client=client)
-                        if done:
-                            log.info("%s vorgemerkte Entscheidung(en) ausgeführt.", done)
-                except Exception:
-                    log.exception("Vorgemerkte Entscheidungen fehlgeschlagen.")
-                await asyncio.sleep(DUE_CHECK_SECONDS)
-
         log.info("Matrix-Worker gestartet, warte auf ✅/❌-Reaktionen im Raum %s …", client.user_id)
         saver_task = asyncio.create_task(periodic_offset_save())
-        due_task = asyncio.create_task(periodic_due_decisions())
         try:
             # full_state nur beim allerersten Sync (kein gespeicherter next_batch) anfordern —
             # sync_forever() reicht full_state sonst bei JEDER Sync-Iteration an den Server
@@ -150,7 +137,6 @@ async def run_forever() -> None:
             await client.sync_forever(timeout=30000, full_state=not next_batch)
         finally:
             saver_task.cancel()
-            due_task.cancel()
             await client.close()
 
 

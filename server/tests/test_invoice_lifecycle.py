@@ -1,5 +1,5 @@
 """Rechnung im Ablauf: Ablage (§ 14b UStG), Kopie an die Buchhaltung, keine Rechnung ohne
-Steuernummer, Nachsenden aus der Ablage, Stornorechnung und Annahmezeit 8 bis 18 Uhr."""
+Steuernummer, Nachsenden aus der Ablage, Stornorechnung; Annahme jederzeit."""
 import asyncio
 import json
 import logging
@@ -36,8 +36,8 @@ def outbox(monkeypatch):
     async def note(order, text, client=None):
         sent["notes"].append(text)
 
-    def chef(order, business_name, note=""):
-        sent["chef"].append(note)
+    def chef(order, business_name):
+        sent["chef"].append(order.id)
         return False
 
     monkeypatch.setattr(orders.email_service, "_send", fake_send)
@@ -214,62 +214,21 @@ def test_storno_xml_without_iban_is_complete():
     assert root.find(".//ram:InvoiceReferencedDocument/ram:IssuerAssignedID", NS).text == "24001-L"
 
 
-# --- Annahmezeit -------------------------------------------------------------------------
+# --- Annahme jederzeit ------------------------------------------------------------------
 
-NIGHT, MORNING = datetime(2026, 12, 21, 23, 15), datetime(2026, 12, 22, 8, 0)
-
-
-def test_decision_at_night_waits_for_the_morning(app, outbox):
-    order_id = new_order(app)
+def test_order_at_night_is_decided_immediately(app, outbox, monkeypatch):
+    """Bestellen geht rund um die Uhr, und Don nimmt an oder lehnt ab, sobald er reagiert."""
+    monkeypatch.setattr(orders, "local_now", lambda: datetime(2026, 12, 21, 23, 10))
+    first, second = new_order(app, pickup_date="2026-12-28"), new_order(app, pickup_date="2026-12-28")
+    assert outbox["chef"] == [first, second]
     outbox["mails"].clear()
     with app.app_context():
-        order = db.session.get(Order, order_id)
-        assert run(orders.decide(order, orders.REJECT, now=NIGHT)) == "vorgemerkt"
-        assert run(orders.decide(order, orders.CONFIRM, now=NIGHT)) == "vorgemerkt"  # umentschieden
-        assert order.status == "neu" and order.pending_action == orders.CONFIRM
-        assert outbox["mails"] == []
-        assert "am 22.12.2026 um 08:00 Uhr" in outbox["notes"][-1]
-        assert run(orders.run_due_decisions(now=datetime(2026, 12, 22, 7, 59))) == 0
-        assert run(orders.run_due_decisions(now=MORNING)) == 1
-        assert order.status == "bestaetigt" and order.pending_action is None
-        assert run(orders.run_due_decisions(now=MORNING)) == 0
-    assert outbox["mails"][0]["subject"].startswith("Bestellbestätigung")
-
-
-def test_decision_in_the_window_is_immediate(app, outbox):
-    order_id = new_order(app)
-    with app.app_context():
-        order = db.session.get(Order, order_id)
-        assert run(orders.decide(order, orders.REJECT, now=datetime(2026, 12, 22, 17, 59))) == "erledigt"
-        assert order.status == "abgelehnt"
-        assert run(orders.decide(order, orders.CONFIRM, now=MORNING)) == "ignoriert"
-
-
-def test_window_edges(app):
-    with app.app_context():
-        assert not orders.in_decision_window(datetime(2026, 12, 22, 7, 59))
-        assert orders.in_decision_window(datetime(2026, 12, 22, 8, 0))
-        assert not orders.in_decision_window(datetime(2026, 12, 22, 18, 0))
-        assert orders.next_decision_start(datetime(2026, 12, 22, 6, 0)) == MORNING
-        assert orders.next_decision_start(NIGHT) == MORNING
-
-
-def test_order_outside_window_tells_don(app, outbox, monkeypatch):
-    monkeypatch.setattr(orders, "local_now", lambda: datetime(2026, 12, 21, 23, 10))
-    new_order(app, pickup_date="2026-12-28")
-    monkeypatch.setattr(orders, "local_now", lambda: datetime(2026, 12, 22, 9, 0))
-    new_order(app, pickup_date="2026-12-28")
-    assert "außerhalb der Annahmezeit (08:00–18:00 Uhr)" in outbox["chef"][0] and outbox["chef"][1] == ""
-
-
-@pytest.mark.parametrize("start, end", [("18:00", "08:00"), ("08:00", "08:00"), ("8", "18:00")])
-def test_bad_decision_window_is_refused(start, end):
-    class Broken(TestConfig):
-        ORDER_DECISION_START = start
-        ORDER_DECISION_END = end
-
-    with pytest.raises(ValueError):
-        create_app(Broken)
+        assert run(orders.confirm_order(db.session.get(Order, first)))
+        assert run(orders.reject_order(db.session.get(Order, second)))
+        assert db.session.get(Order, first).status == "bestaetigt"
+        assert db.session.get(Order, second).status == "abgelehnt"
+    subjects = [mail["subject"] for mail in outbox["mails"]]
+    assert subjects[0].startswith("Bestellbestätigung") and len(subjects) == 2
 
 
 # --- Rechnung: Kontoinhaber, Schriften, Fußzeile --------------------------------------------

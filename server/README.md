@@ -25,7 +25,6 @@ matrix_worker.py (separater Dauerprozess) hört per Matrix-Sync auf Reaktionen
         ├─ Chef reagiert mit ✅ → Status "bestaetigt", Rechnung ausstellen + ablegen, Bestätigungsmail
         │                         mit Rechnung an Kunden (Kopie an INVOICE_COPY_EMAIL)
         ├─ Chef reagiert mit ❌ → Status "abgelehnt", Absage-Mail an Kunden
-        │    (außerhalb 08:00–18:00 wird die Reaktion vorgemerkt und um 08:00 ausgeführt)
         ├─ Chef schreibt „storno 57“   → Status "storniert", Stornorechnung an Kunden
         └─ Chef schreibt „rechnung 57“ → abgelegte Rechnung (erneut) an Kunden
 ```
@@ -93,26 +92,22 @@ Danach ist die Website unter `http://127.0.0.1:8000` erreichbar.
 
 ## Bestelltermine
 
-Bestellen geht rund um die Uhr und an jedem Tag; ob Don annimmt, entscheidet er danach per Matrix.
+Bestellen geht rund um die Uhr und an jedem Tag; ob Don annimmt, entscheidet er danach per Matrix,
+sobald er reagiert (sofort, zu jeder Uhrzeit). Wählbar sind nur die Abhol- bzw. Lieferzeiten.
 Das Formular zeigt die nächsten `ORDER_DAYS_SHOWN` (Standard 21) buchbaren Tage als Auswahlleiste;
 darunter öffnet „Anderes Datum im Kalender wählen“ einen Kalender für alle buchbaren Tage bis
 `ORDER_MAX_DAYS_AHEAD` Tage im Voraus. Uhrzeiten gibt es von `ORDER_SLOT_START` bis
-`ORDER_SLOT_END` (einschließlich) im Raster `ORDER_SLOT_STEP_MIN`, immer im 24-Stunden-Format und
-nach Tageszeit gruppiert. Am ersten Tag erscheinen nur Uhrzeiten nach Ablauf von `LEAD_TIME_HOURS`;
-ein Tag ohne freie Uhrzeit wird nicht angeboten. `ORDER_TIME_REQUIRED=true` macht die Uhrzeit zur
-Pflicht. Ohne Uhrzeit zählt für die Vorlaufzeit die erste Uhrzeit des Tages: Am angebrochenen ersten
-Tag muss der Kunde deshalb eine Uhrzeit wählen (das Formular zeigt „Bitte wählen (ab 14:15 Uhr)“).
+`ORDER_SLOT_END` (einschließlich, Standard 08:00 bis 18:00 Uhr, jeden Tag) im Raster
+`ORDER_SLOT_STEP_MIN` (Standard 15 Minuten), immer im 24-Stunden-Format und nach Tageszeit
+gruppiert; der Server lehnt andere Uhrzeiten ab. Am ersten Tag erscheinen nur Uhrzeiten nach
+Ablauf von `LEAD_TIME_HOURS`; ein Tag ohne freie Uhrzeit wird nicht angeboten.
+`ORDER_TIME_REQUIRED=true` macht die Uhrzeit zur Pflicht. Ohne Uhrzeit zählt für die Vorlaufzeit
+die erste Uhrzeit des Tages: Am angebrochenen ersten Tag muss der Kunde deshalb eine Uhrzeit wählen
+(das Formular zeigt „Bitte wählen (ab 14:15 Uhr)“). Der Hinweis unter dem Termin nennt Uhrzeiten
+und Vorlaufzeit aus denselben Regeln.
 
 Die Regeln liefert `GET /api/order-slots` an das Formular (`assets/order-slots.js`); `services/slots.py`
 prüft jede Bestellung trotzdem selbst.
-
-**Annahmezeit:** Bestellen geht immer; Annahme und Absage gehen nur zwischen
-`ORDER_DECISION_START` und `ORDER_DECISION_END` (Standard 08:00 bis 18:00, Ortszeit Kiel) an den
-Kunden, so wie es Formular und Eingangsbestätigung ankündigen. Reagiert Don außerhalb mit ✅/❌,
-merkt der Bot die Entscheidung vor (`orders.pending_action`), bestätigt das in Matrix („wird um
-08:00 Uhr ausgeführt“) und führt sie zu Beginn der nächsten Annahmezeit aus; eine spätere andere
-Reaktion ersetzt sie. Die Matrix-Nachricht zu einer Bestellung, die außerhalb eingeht, kommt sofort
-und trägt einen entsprechenden Hinweis.
 
 ## Rechnungen und E-Rechnung (XRechnung)
 
@@ -174,8 +169,8 @@ und trägt einen entsprechenden Hinweis.
 - **Schriften:** Namen und Anschriften in Kyrillisch, Griechisch u. a. setzt die PDF mit Noto Sans,
   Chinesisch/Japanisch/Koreanisch mit den Asienschriften von reportlab. Zeichen ohne Schrift (Emoji,
   Arabisch, Hebräisch) erscheinen als „?“, und Don bekommt dazu einen Hinweis in Matrix.
-- **Datenbank:** Die neuen, optionalen Spalten (Firma, Rechnungsanschrift, Referenz, vorgemerkte
-  Entscheidung, Stornodatum) werden beim Start automatisch in einer bestehenden `orders.db` ergänzt.
+- **Datenbank:** Die neuen, optionalen Spalten (Firma, Rechnungsanschrift, Referenz, Stornodatum)
+  werden beim Start automatisch in einer bestehenden `orders.db` ergänzt.
 - **Prüfung:** `KOSIT_HOME=/pfad/zum/kosit python -m pytest server/tests -q` prüft die erzeugte
   XML zusätzlich mit dem KoSIT-Validator (validator.jar + XRechnung-Konfiguration unter
   `configuration/`). Getestet mit Validator 1.6.3 und Konfiguration XRechnung 3.0.2 (2026-08-31).

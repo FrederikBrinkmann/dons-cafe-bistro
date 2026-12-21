@@ -27,9 +27,6 @@ class Order(db.Model):
     lang = db.Column(db.String(2), nullable=False, default="de")
 
     status = db.Column(db.String(20), nullable=False, default="neu")  # neu | bestaetigt | abgelehnt | storniert
-    # Entscheidung, die Don außerhalb der Annahmezeit getroffen hat ("bestaetigen" | "ablehnen");
-    # wird zu Beginn der nächsten Annahmezeit ausgeführt.
-    pending_action = db.Column(db.String(20), nullable=True)
 
     matrix_room_id = db.Column(db.String(128), nullable=True)
     matrix_event_id = db.Column(db.String(255), nullable=True)  # Event-ID der Bot-Nachricht (für Reaktionen)

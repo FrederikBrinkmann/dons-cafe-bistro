@@ -52,20 +52,16 @@ class Config:
     LEAD_TIME_HOURS = int(os.getenv("LEAD_TIME_HOURS", "48"))
 
     # Bestelltermine (services/slots.py). Bestellen geht rund um die Uhr; wählbar sind die
-    # Uhrzeiten START bis END (einschließlich) im Raster STEP_MIN. Ohne Angabe der ganze Tag.
+    # Uhrzeiten START bis END (einschließlich) im Raster STEP_MIN, an jedem Tag; ohne Angabe
+    # 08:00 bis 18:00 Uhr. Don nimmt Bestellungen an oder lehnt sie ab, sobald er reagiert.
     # Ohne Uhrzeit zählt für die Vorlaufzeit die erste Uhrzeit des Tages: Ist sie am ersten
     # Tag schon zu früh, muss eine Uhrzeit gewählt werden.
-    ORDER_SLOT_START = os.getenv("ORDER_SLOT_START", "00:00")
-    ORDER_SLOT_END = os.getenv("ORDER_SLOT_END", "23:45")
+    ORDER_SLOT_START = os.getenv("ORDER_SLOT_START", "08:00")
+    ORDER_SLOT_END = os.getenv("ORDER_SLOT_END", "18:00")
     ORDER_SLOT_STEP_MIN = int(os.getenv("ORDER_SLOT_STEP_MIN", "15"))
     ORDER_TIME_REQUIRED = _bool("ORDER_TIME_REQUIRED", "false")
     ORDER_DAYS_SHOWN = int(os.getenv("ORDER_DAYS_SHOWN", "21"))  # Tage in der Leiste, später per Kalender
     ORDER_MAX_DAYS_AHEAD = int(os.getenv("ORDER_MAX_DAYS_AHEAD", "365"))
-    # Zeitraum, in dem Don Bestellungen annimmt oder ablehnt (Ortszeit Kiel). Bestellen geht
-    # rund um die Uhr; reagiert Don außerhalb davon mit ✅/❌, wird die Entscheidung vorgemerkt
-    # und erst bei Beginn des nächsten Zeitraums ausgeführt und dem Kunden gemailt.
-    ORDER_DECISION_START = os.getenv("ORDER_DECISION_START", "08:00")
-    ORDER_DECISION_END = os.getenv("ORDER_DECISION_END", "18:00")
 
     BUSINESS_DATA_FILE = SERVER_DIR / "data" / "business.yaml"
 

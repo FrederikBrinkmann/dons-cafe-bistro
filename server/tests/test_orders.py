@@ -1,6 +1,6 @@
 """Bestellregeln: Preise nur vom Server, Fristen, Adresse, Limit, Kundenmails."""
 import asyncio
-from datetime import timedelta
+from datetime import datetime
 
 import pytest
 
@@ -47,19 +47,20 @@ def test_server_sets_price_and_delivery_fee(app):
     assert post(app, method="Lieferung", address="", total_estimate=144.5).status_code == 400
 
 
-def test_lead_time(app):
-    now = orders.local_now()
-    with app.app_context():
-        rules = orders.slot_rules()
-        first_day = rules.bookable_days(now, 1)[0]
-        free = rules.times_for(first_day, now)
-    if len(free) > 2 and free[0] != "00:00":
-        # angebrochener erster Tag: ohne Uhrzeit nicht, mit einer freien Uhrzeit schon
-        response = post(app, pickup_date=first_day.isoformat(), pickup_time="")
-        assert response.status_code == 400 and "frühestens" in response.get_json()["error"]
-        assert post(app, pickup_date=first_day.isoformat(), pickup_time=free[1]).status_code == 201
-    assert post(app, pickup_date=(now + timedelta(days=1)).strftime("%Y-%m-%d")).status_code == 400
-    assert post(app, pickup_date=(now + timedelta(days=3)).strftime("%Y-%m-%d"), pickup_time="").status_code == 201
+def test_lead_time(app, monkeypatch):
+    # Montag 14:05: 48 Stunden später ist Mittwoch 14:05, Uhrzeiten 08:00 bis 18:00
+    monkeypatch.setattr(orders, "local_now", lambda: datetime(2026, 12, 21, 14, 5))
+    # angebrochener erster Tag: ohne Uhrzeit nicht, mit einer freien Uhrzeit schon
+    response = post(app, pickup_date="2026-12-23", pickup_time="")
+    assert response.status_code == 400 and "frühestens um 14:15 Uhr" in response.get_json()["error"]
+    assert post(app, pickup_date="2026-12-23", pickup_time="14:00").status_code == 400
+    assert post(app, pickup_date="2026-12-23", pickup_time="14:15").status_code == 201
+    assert post(app, pickup_date="2026-12-22").status_code == 400
+    assert post(app, pickup_date="2026-12-24", pickup_time="").status_code == 201
+    # Montag 20:00: Mittwoch ist nach 18:00 nicht mehr buchbar, Donnerstag ganz
+    monkeypatch.setattr(orders, "local_now", lambda: datetime(2026, 12, 21, 20, 0))
+    assert post(app, pickup_date="2026-12-23", pickup_time="18:00").status_code == 400
+    assert post(app, pickup_date="2026-12-24", pickup_time="").status_code == 201
 
 
 @pytest.mark.parametrize("body", [[], "x", {"agb_accepted": True, "items": 5},
@@ -90,7 +91,7 @@ def test_receipt_and_mail_failure_warning(app, monkeypatch):
     order_id = post(app).get_json()["order_id"]
     receipt = [m for m in mails if m[1] == ["einkauf@example.org"]][0]
     assert "erhalten" in receipt[0] and "keine Annahme" in receipt[2] and "94,50 €" in receipt[2]
-    assert "zwischen 08:00 und 18:00 Uhr" in receipt[2]
+    assert "meldet sich per E-Mail mit Annahme oder Absage" in receipt[2] and "zwischen" not in receipt[2]
     with app.app_context():
         assert asyncio.run(orders.confirm_order(db.session.get(Order, order_id)))
     assert "NICHT gesendet" in notes[0]  # _send lieferte nicht True

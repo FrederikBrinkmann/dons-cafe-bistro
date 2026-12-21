@@ -42,8 +42,8 @@ class SlotRules:
     @classmethod
     def from_config(cls, config) -> "SlotRules":
         """Liest die Regeln aus der Flask-Config; ValueError bei unsinnigen Werten."""
-        start = to_minutes(config.get("ORDER_SLOT_START", "00:00"))
-        end = to_minutes(config.get("ORDER_SLOT_END", "23:45"))
+        start = to_minutes(config.get("ORDER_SLOT_START", "08:00"))
+        end = to_minutes(config.get("ORDER_SLOT_END", "18:00"))
         step = int(config.get("ORDER_SLOT_STEP_MIN", 15))
         if start is None or end is None or start > end:
             raise ValueError("ORDER_SLOT_START/ORDER_SLOT_END: bitte HH:MM angeben, Beginn vor Ende.")
@@ -110,7 +110,7 @@ class SlotRules:
                             "Bitte ruf uns an.")
         return when
 
-    def public(self, now: datetime, decision_start: str, decision_end: str) -> dict:
+    def public(self, now: datetime) -> dict:
         """Regeln für das Bestellformular (GET /api/order-slots)."""
         return {
             "now": now.strftime("%Y-%m-%dT%H:%M"),
@@ -121,8 +121,6 @@ class SlotRules:
             "time_required": self.time_required,
             "days_shown": self.days_shown,
             "max_days": self.max_days,
-            "decision_start": decision_start,
-            "decision_end": decision_end,
         }
 
 

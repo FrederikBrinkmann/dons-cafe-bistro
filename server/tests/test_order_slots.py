@@ -13,6 +13,7 @@ from server.tests.test_einvoice import TestConfig, order_payload
 
 JS_FILE = TestConfig.SITE_DIR / "assets" / "order-slots.js"
 DAYTIME = {"ORDER_SLOT_START": "08:00", "ORDER_SLOT_END": "18:00", "ORDER_SLOT_STEP_MIN": 15}
+WHOLE_DAY = {"ORDER_SLOT_START": "00:00", "ORDER_SLOT_END": "23:45"}
 
 
 def rules(**config) -> SlotRules:
@@ -25,10 +26,16 @@ def app():
     return create_app(TestConfig)
 
 
-def test_default_is_whole_day_in_24h_format():
+def test_default_is_8_to_18_in_24h_format():
     times = rules().times()
-    assert (len(times), times[0], times[1], times[-1]) == (96, "00:00", "00:15", "23:45")
+    assert times == rules(**DAYTIME).times()
+    assert (len(times), times[0], times[1], times[-1]) == (41, "08:00", "08:15", "18:00")
     assert "13:30" in times and not any("AM" in t or "PM" in t for t in times)
+
+
+def test_whole_day_can_be_configured():
+    times = rules(**WHOLE_DAY).times()
+    assert (len(times), times[0], times[1], times[-1]) == (96, "00:00", "00:15", "23:45")
 
 
 def test_window_includes_end_and_follows_step():
@@ -106,18 +113,21 @@ def test_order_slots_endpoint(app):
     data = response.get_json()
     assert response.status_code == 200 and response.headers["Cache-Control"] == "no-store"
     assert {key: data[key] for key in ("slot_start", "slot_end", "slot_step_min", "lead_hours",
-                                       "time_required", "decision_start", "decision_end")} == {
-        "slot_start": "00:00", "slot_end": "23:45", "slot_step_min": 15, "lead_hours": 48,
-        "time_required": False, "decision_start": "08:00", "decision_end": "18:00"}
+                                       "time_required")} == {
+        "slot_start": "08:00", "slot_end": "18:00", "slot_step_min": 15, "lead_hours": 48,
+        "time_required": False}
+    assert set(data) == {"now", "lead_hours", "slot_start", "slot_end", "slot_step_min", "time_required",
+                         "days_shown", "max_days"}
     datetime.strptime(data["now"], "%Y-%m-%dT%H:%M")
 
 
 def test_server_enforces_slots_on_orders(app):
-    app.config.update(DAYTIME)
+    """Standard 08:00 bis 18:00 einschließlich: 07:45 und 18:15 lehnt der Server ab."""
     client = app.test_client()
     day = (datetime.now() + timedelta(days=5)).strftime("%Y-%m-%d")
-    assert client.post("/api/orders", json=order_payload(pickup_date=day, pickup_time="18:00")).status_code == 201
-    for bad in ("18:15", "07:00", "10:10", "10:00:00"):
+    for good in ("08:00", "18:00"):
+        assert client.post("/api/orders", json=order_payload(pickup_date=day, pickup_time=good)).status_code == 201
+    for bad in ("07:45", "18:15", "07:00", "00:00", "23:45", "10:10", "10:00:00"):
         response = client.post("/api/orders", json=order_payload(pickup_date=day, pickup_time=bad))
         assert response.status_code == 400 and "Uhrzeit" in response.get_json()["error"]
     app.config["ORDER_TIME_REQUIRED"] = True
@@ -139,9 +149,10 @@ CASES = [
     {"cfg": DAYTIME, "now": "2026-12-21T14:05"},
     {"cfg": DAYTIME, "now": "2026-12-21T18:01"},
     {"cfg": {}, "now": "2026-12-21T23:50"},
+    {"cfg": WHOLE_DAY, "now": "2026-12-21T23:50"},
     {"cfg": {"ORDER_SLOT_START": "10:30", "ORDER_SLOT_END": "17:00", "ORDER_SLOT_STEP_MIN": 30,
              "ORDER_TIME_REQUIRED": True, "LEAD_TIME_HOURS": 24}, "now": "2026-03-28T23:30"},
-    {"cfg": {"LEAD_TIME_HOURS": 0}, "now": "2026-10-25T02:30"},  # Zeitumstellung
+    {"cfg": {**WHOLE_DAY, "LEAD_TIME_HOURS": 0}, "now": "2026-10-25T02:30"},  # Zeitumstellung
 ]
 JS_KEYS = {"ORDER_SLOT_START": "slot_start", "ORDER_SLOT_END": "slot_end", "ORDER_SLOT_STEP_MIN": "slot_step_min",
            "ORDER_TIME_REQUIRED": "time_required", "LEAD_TIME_HOURS": "lead_hours"}

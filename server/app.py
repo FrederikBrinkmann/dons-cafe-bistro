@@ -11,7 +11,7 @@ from .models import Order
 from .routes.api import api_bp
 from .routes.site import site_bp
 from .services.einvoice import seller_settings
-from .services.slots import SlotRules, to_minutes
+from .services.slots import SlotRules
 
 
 def _load_business_info(path: Path) -> dict:
@@ -58,9 +58,6 @@ def create_app(config_class: type = Config) -> Flask:
 
     # Fehler in den Terminregeln (.env) sofort beim Start melden, nicht erst bei der ersten Bestellung.
     SlotRules.from_config(app.config)
-    decision = [to_minutes(app.config.get(key, "")) for key in ("ORDER_DECISION_START", "ORDER_DECISION_END")]
-    if None in decision or decision[0] >= decision[1]:
-        raise ValueError("ORDER_DECISION_START/ORDER_DECISION_END: bitte als HH:MM angeben, Beginn vor Ende.")
 
     # Ohne Steuernummer/USt-IdNr. werden keine Rechnungen verschickt (orders.issue_invoice):
     # beim Start laut melden, nicht erst bei der ersten bestätigten Bestellung.

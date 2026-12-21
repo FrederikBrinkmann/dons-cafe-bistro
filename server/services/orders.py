@@ -7,17 +7,17 @@ nur `current_app` für Config/Logging.
 import json
 import logging
 import re
-from datetime import datetime, timedelta
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from flask import current_app
 
-from . import archive, einvoice, fmt
+from . import archive, einvoice
 from . import email as email_service
 from . import invoice as invoice_service
 from . import matrix_chat
 from . import menu
-from .slots import SlotError, SlotRules, hhmm, to_minutes
+from .slots import SlotError, SlotRules
 from ..extensions import db
 from ..models import Order
 
@@ -201,13 +201,8 @@ def create_order(data: dict) -> Order:
 
     business_name = _business_name()
     sent = False
-    note = ""
-    if not in_decision_window(local_now()):
-        start, end = decision_window()
-        note = (f"🌙 Eingang außerhalb der Annahmezeit ({hhmm(start)}–{hhmm(end)} Uhr): Deine Reaktion wird "
-                f"vorgemerkt und erst um {hhmm(start)} Uhr ausgeführt und dem Kunden gemailt.")
     try:
-        sent = matrix_chat.send_order_to_chef(order, business_name, note=note)
+        sent = matrix_chat.send_order_to_chef(order, business_name)
         if sent:
             db.session.commit()
     except Exception:
@@ -230,73 +225,6 @@ def create_order(data: dict) -> Order:
 
 MAIL_FAILED = ("\n⚠️ Die E-Mail an den Kunden konnte NICHT gesendet werden. "
                "Bitte selbst melden: {order.email} {order.phone}")
-
-CONFIRM, REJECT = "bestaetigen", "ablehnen"
-
-
-# --- Annahmezeit -------------------------------------------------------------------
-# Bestellen geht rund um die Uhr. Annahme und Absage gehen nur zwischen
-# ORDER_DECISION_START und ORDER_DECISION_END an den Kunden (Ortszeit Kiel): Reagiert Don
-# außerhalb, wird die Entscheidung vorgemerkt (Order.pending_action) und vom
-# matrix_worker zu Beginn der nächsten Annahmezeit ausgeführt (run_due_decisions).
-
-def decision_window() -> tuple[int, int]:
-    cfg = current_app.config
-    return to_minutes(cfg.get("ORDER_DECISION_START", "08:00")), to_minutes(cfg.get("ORDER_DECISION_END", "18:00"))
-
-
-def in_decision_window(now: datetime) -> bool:
-    start, end = decision_window()
-    return start <= now.hour * 60 + now.minute < end
-
-
-def next_decision_start(now: datetime) -> datetime:
-    start, _ = decision_window()
-    today = datetime(now.year, now.month, now.day) + timedelta(minutes=start)
-    return today if now < today else today + timedelta(days=1)
-
-
-async def decide(order: Order, action: str, matrix_client=None, now: datetime | None = None) -> str:
-    """Dons Entscheidung per Reaktion: in der Annahmezeit sofort ausführen, sonst vormerken.
-    Gibt "erledigt", "vorgemerkt" oder "ignoriert" zurück. Eine spätere andere Reaktion
-    ersetzt eine vorgemerkte Entscheidung."""
-    if order.status != "neu" or action not in (CONFIRM, REJECT):
-        return "ignoriert"
-    now = now or local_now()
-    if in_decision_window(now):
-        await (confirm_order if action == CONFIRM else reject_order)(order, matrix_client=matrix_client)
-        return "erledigt"
-    previous = order.pending_action
-    order.pending_action = action
-    db.session.commit()
-    if previous != action:
-        due = next_decision_start(now)
-        what, other = ("Bestätigung", "❌ (Absage)") if action == CONFIRM else ("Absage", "✅ (Bestätigung)")
-        day = "heute" if due.date() == now.date() else f"am {fmt.date_de(due.date())}"
-        await _matrix_note(order, f"⏰ {what} für Bestellung #{order.id} vorgemerkt: wird {day} um "
-                                  f"{due:%H:%M} Uhr ausgeführt und dem Kunden gemailt. Umentscheiden: mit "
-                                  f"{other} reagieren.", matrix_client)
-    return "vorgemerkt"
-
-
-async def run_due_decisions(matrix_client=None, now: datetime | None = None) -> int:
-    """Führt vorgemerkte Entscheidungen aus, sobald die Annahmezeit begonnen hat."""
-    now = now or local_now()
-    if not in_decision_window(now):
-        return 0
-    done = 0
-    pending = Order.query.filter(Order.status == "neu", Order.pending_action.isnot(None)).order_by(Order.id).all()
-    for order in pending:
-        if order.pending_action == CONFIRM:
-            await confirm_order(order, matrix_client=matrix_client)
-        elif order.pending_action == REJECT:
-            await reject_order(order, matrix_client=matrix_client)
-        else:
-            order.pending_action = None
-            db.session.commit()
-            continue
-        done += 1
-    return done
 
 
 async def _matrix_note(order: Order, text: str, matrix_client=None) -> None:
@@ -369,7 +297,6 @@ async def confirm_order(order: Order, matrix_client=None) -> bool:
         return False
     order.status = "bestaetigt"
     order.confirmed_at = datetime.utcnow()
-    order.pending_action = None
     db.session.commit()
 
     business_name = _business_name()
@@ -406,7 +333,6 @@ async def reject_order(order: Order, matrix_client=None) -> bool:
     if order.status != "neu":
         return False
     order.status = "abgelehnt"
-    order.pending_action = None
     db.session.commit()
 
     business_name = _business_name()

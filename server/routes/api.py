@@ -40,9 +40,7 @@ def _too_many_orders() -> bool:
 @api_bp.get("/order-slots")
 def order_slots():
     """Terminregeln für das Bestellformular; der Browser rechnet damit die Auswahl aus."""
-    config = current_app.config
-    response = jsonify(slot_rules().public(local_now(), config.get("ORDER_DECISION_START", "08:00"),
-                                           config.get("ORDER_DECISION_END", "18:00")))
+    response = jsonify(slot_rules().public(local_now()))
     response.headers["Cache-Control"] = "no-store"
     return response
 

@@ -104,7 +104,7 @@ async def _room_send_text(client: AsyncClient, room_id: str, text: str) -> str |
     return response.event_id
 
 
-def _format_order_message(order, business_name: str, note: str = "") -> str:
+def _format_order_message(order, business_name: str) -> str:
     items = order.items()
     lines = [f"🆕 Neue Bestellung #{order.id} — {business_name}", ""]
     lines.append(f"👤 {order.customer_name}")
@@ -132,18 +132,16 @@ def _format_order_message(order, business_name: str, note: str = "") -> str:
     lines.append("👉 Zum Bestätigen mit ✅ reagieren, zum Ablehnen mit ❌.")
     lines.append(f"Später: „storno {order.id}“ storniert die bestätigte Bestellung, "
                  f"„rechnung {order.id}“ schickt die Rechnung erneut.")
-    if note:
-        lines.append(note)
     return "\n".join(lines)
 
 
-async def _send_order_to_chef_async(order, business_name: str, note: str = "") -> bool:
+async def _send_order_to_chef_async(order, business_name: str) -> bool:
     if not is_configured():
         return False
     room_id = _cfg()["MATRIX_ROOM_ID"]
     client = await build_client(device_id=_ephemeral_device_id())
     try:
-        text = _format_order_message(order, business_name, note)
+        text = _format_order_message(order, business_name)
         event_id = await _room_send_text(client, room_id, text)
         if not event_id:
             return False
@@ -157,12 +155,12 @@ async def _send_order_to_chef_async(order, business_name: str, note: str = "") -
         await client.close()
 
 
-def send_order_to_chef(order, business_name: str, note: str = "") -> bool:
+def send_order_to_chef(order, business_name: str) -> bool:
     """Sync-Wrapper — für den Aufruf aus dem synchronen Flask-Request-Handler
     (services/orders.py:create_order, läuft im normalen WSGI-Request-Kontext)."""
     if not is_configured():
         return False
-    return asyncio.run(_send_order_to_chef_async(order, business_name, note))
+    return asyncio.run(_send_order_to_chef_async(order, business_name))
 
 
 async def send_status_update(order, text: str, client: AsyncClient | None = None) -> None:
