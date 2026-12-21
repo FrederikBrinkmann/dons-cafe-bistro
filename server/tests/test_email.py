@@ -67,3 +67,10 @@ def test_rejection_has_signature(sent):
     mail.send_customer_rejection(ORDER, "Don's Café & Bistro")
     body = message_from_string(sent[0][2], policy=policy.default).get_body(("plain",)).get_content()
     assert "Telefon: 0178 9303643" in body
+
+
+def test_sender_name_defaults_to_business(sent, monkeypatch):
+    monkeypatch.setitem(mail.current_app.config, "SMTP_FROM", "don@example.test")
+    mail.send_customer_rejection(ORDER, "Don's Café & Bistro")
+    msg = message_from_string(sent[0][2], policy=policy.default)
+    assert msg["From"].addresses[0].display_name == "Don's Café & Bistro"

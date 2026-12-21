@@ -29,6 +29,7 @@ def _send(subject: str, recipients: list[str], body: str,
     # sind Pflicht bzw. üblich, und im From darf nur der Anzeigename kodiert werden
     # ("Don's Café" enthält é), nie die Adresse selbst.
     name, address = parseaddr(cfg["SMTP_FROM"])
+    name = name or (cfg.get("BUSINESS_INFO") or {}).get("name", "")
     msg = MIMEMultipart()
     msg["Subject"] = Header(subject, "utf-8")
     msg["From"] = formataddr((name, address), "utf-8")
