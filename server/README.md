@@ -110,8 +110,19 @@ annimmt oder ablehnt; technisch gesperrt wird außerhalb davon nichts.
 - **Preise:** Die Website zeigt Endkundenpreise inkl. USt. (`invoice.prices_include_vat: true`
   in `data/business.yaml`). Der bestellte Bruttobetrag bleibt exakt erhalten, die USt. wird je
   Satz herausgerechnet.
-- **Steuersätze:** `invoice.vat_rates` in `data/business.yaml` (Standard 7 %, Getränke 19 %,
-  Lieferpauschale 7 %). **Vor dem Livegang steuerlich prüfen lassen.**
+- **Steuersätze:** Jede Kategorie des Bestellformulars in `index.html` trägt eine Art:
+  `<div class="prod-cat" data-kind="speisen">` bzw. `data-kind="getraenke"`. Die Bestellung
+  speichert die Art je Position; `invoice.vat_rates` in `data/business.yaml` ordnet ihr den
+  Satz zu (Speisen 7 %, Getränke 19 %). Ein neues Getränk in der Kategorie „Kaltgetränke“
+  bekommt also automatisch 19 %. Ausnahmen je Produktname stehen unter `items`. Die
+  Lieferpauschale (`delivery`) ist auf `"anteilig"` gestellt: Sie wird im Verhältnis der
+  Warenwerte auf 7 % und 19 % verteilt (reine Speisebestellung: ganz 7 %); alternativ ein
+  fester Satz `"7"` oder `"19"`. **Mit dem Steuerberater abstimmen.**
+- **Gestaltung der PDF:** A4 nach DIN 5008 mit Logo, Website-Schrift Mulish (eingebettet) und
+  Website-Farben; Fußzeile mit Anschrift, Kontakt, Steuernummer/USt-IdNr. und Bankverbindung,
+  Seitenzahlen und Wiederholung des Tabellenkopfs bei langen Bestellungen. Logo und Schriften
+  liegen in `data/invoice/` (Herkunft siehe `data/invoice/README.md`). Der Link zu den AGB
+  kommt aus `website` in `data/business.yaml`.
 - **Verkäuferdaten:** Name, Inhaber und Anschrift in `data/business.yaml`; Steuer- und
   Bankdaten nur in `.env` (`SELLER_VAT_ID` und/oder `SELLER_TAX_NUMBER`, `SELLER_IBAN`,
   `SELLER_BIC`, `SELLER_BANK`). Die E-Mail in der Rechnung ist `SELLER_EMAIL`, sonst `SMTP_FROM`.
