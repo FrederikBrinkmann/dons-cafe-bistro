@@ -8,9 +8,6 @@ import json
 import logging
 import re
 from datetime import datetime, timedelta
-from functools import lru_cache
-from html import unescape
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from flask import current_app
@@ -18,6 +15,7 @@ from flask import current_app
 from . import email as email_service
 from . import invoice as invoice_service
 from . import matrix_chat
+from . import menu
 from ..extensions import db
 from ..models import Order
 
@@ -38,18 +36,10 @@ def _business_name() -> str:
     return current_app.config.get("BUSINESS_INFO", {}).get("name", "Don's Café & Bistro")
 
 
-@lru_cache(maxsize=4)
-def _parse_prices(path: str, mtime: float) -> dict[str, float]:
-    text = Path(path).read_text(encoding="utf-8")
-    found = re.findall(r'<div class="prod[^"]*" data-name="([^"]+)" data-price="([0-9.]+)"', text)
-    return {unescape(name): float(price) for name, price in found}
-
-
 def price_list() -> dict[str, float]:
     """Produkte und Preise des Bestellformulars. index.html ist die einzige Quelle, damit
     Website und Server nie verschiedene Preise haben."""
-    path = Path(current_app.config["SITE_DIR"]) / "index.html"
-    return _parse_prices(str(path), path.stat().st_mtime)
+    return menu.price_list()
 
 
 def _priced_items(items) -> list[dict]:
@@ -57,7 +47,7 @@ def _priced_items(items) -> list[dict]:
     sind manipulierbar und werden nie übernommen."""
     if not isinstance(items, list) or not items:
         raise ValidationError("Bitte wähle mindestens ein Produkt aus.")
-    prices, quantities = price_list(), {}
+    products, quantities = menu.catalog(), {}
     for raw in items:
         try:
             name, qty = str(raw["name"]), int(raw["qty"])
@@ -65,14 +55,17 @@ def _priced_items(items) -> list[dict]:
             raise ValidationError("Ungültige Produktangabe. Bitte lade die Seite neu.")
         if qty <= 0:
             continue
-        if name not in prices:
+        if name not in products:
             raise ValidationError("Ein Produkt ist nicht mehr verfügbar. Bitte lade die Seite neu.")
         quantities[name] = quantities.get(name, 0) + qty
         if quantities[name] > MAX_QTY:
             raise ValidationError(f"Mehr als {MAX_QTY} Stück pro Produkt bitte telefonisch anfragen.")
     if not quantities:
         raise ValidationError("Bitte wähle mindestens ein Produkt aus.")
-    return [{"name": name, "qty": qty, "unit_price": prices[name]} for name, qty in quantities.items()]
+    # Die Art (Speisen/Getränke) wird mitgespeichert: Sie bestimmt den Steuersatz der
+    # Rechnung, auch wenn das Formular später geändert wird.
+    return [{"name": name, "qty": qty, "unit_price": products[name].price, "kind": products[name].kind}
+            for name, qty in quantities.items()]
 
 
 def validate_and_normalize(data: dict) -> dict:

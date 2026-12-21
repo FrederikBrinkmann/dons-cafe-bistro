@@ -22,7 +22,7 @@ class Config:
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
     SITE_DIR = SITE_DIR
-    SITE_DOMAIN = os.getenv("SITE_DOMAIN", "dons-cafe-bistro.de")
+    SITE_DOMAIN = os.getenv("SITE_DOMAIN", "donscafebistro.de")
 
     MATRIX_HOMESERVER = os.getenv("MATRIX_HOMESERVER", "https://matrix.org")
     MATRIX_USER_ID = os.getenv("MATRIX_USER_ID", "")  # z. B. "@donscafe-bot:matrix.org"

@@ -162,16 +162,21 @@ def test_agb_has_no_draft_notes(client):
 
 
 def test_catering_drinks_use_19_percent_vat(client):
-    """Neue Getränke im Formular brauchen einen Eintrag in business.yaml, sonst gelten 7 %."""
+    """Getränke stehen in einer Kategorie mit data-kind="getraenke"; business.yaml gibt ihr 19 %.
+    So bekommt auch ein neues Getränk im Formular automatisch 19 %."""
     import yaml
     from pathlib import Path
 
     html = _get_html(client, "/")
     form = html[html.index('data-panel="1"'):]
-    drinks = form[form.index(">Kaltgetränke</h4>"):form.index("Süßes</h4>")]
+    start = form.index(">Kaltgetränke</h4>")
+    category = form[form.rindex('<div class="prod-cat"', 0, start):start]
+    assert 'data-kind="getraenke"' in category
+    drinks = form[start:form.index("Süßes</h4>")]
     names = re.findall(r'class="prod" data-name="([^"]+)"', drinks)
     data = Path(__file__).resolve().parents[1] / "data" / "business.yaml"
-    rates = yaml.safe_load(data.read_text(encoding="utf-8"))["invoice"]["vat_rates"]["items"]
+    rates = yaml.safe_load(data.read_text(encoding="utf-8"))["invoice"]["vat_rates"]
     assert names
+    assert rates["getraenke"] == "19" and rates["speisen"] == "7"
     for name in names:
-        assert rates.get(name) == "19", name
+        assert rates["items"].get(name, "19") == "19", name

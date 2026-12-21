@@ -6,8 +6,8 @@ Flask-Request-Abhängigkeit: Einstellungen kommen über `seller_settings()` aus 
 App-Konfiguration, damit auch matrix_worker.py die Rechnung erzeugen kann.
 
 Grenzen (bewusst): nur Euro, nur Steuerkategorie S (7 %/19 %), keine Rabatte,
-keine Gutschriften. Die steuerliche Zuordnung (Satz je Produkt, Lieferpauschale)
-steht in data/business.yaml und muss steuerlich geprüft werden.
+keine Gutschriften. Die steuerliche Zuordnung (Satz je Art „speisen“/„getraenke“,
+Ausnahmen je Produkt, Lieferpauschale) steht in data/business.yaml.
 """
 from __future__ import annotations
 
@@ -16,8 +16,11 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from zoneinfo import ZoneInfo
 
 CENT = Decimal("0.01")
+LOCAL_TZ = ZoneInfo("Europe/Berlin")
+DELIVERY_NAME = "Lieferpauschale"
 
 NS = {
     "rsm": "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100",
@@ -38,6 +41,11 @@ POSTCODE_DE = re.compile(r"[0-9]{5}")
 
 class InvoiceDataError(Exception):
     """Für diese Bestellung kann keine (vollständige) Rechnung erstellt werden."""
+
+
+def percent(rate) -> str:
+    """Decimal("19.00") -> "19", Decimal("7.5") -> "7.5" """
+    return f"{Decimal(str(rate)):.2f}".rstrip("0").rstrip(".")
 
 
 def money(value) -> Decimal:
@@ -154,9 +162,48 @@ def _rate(value) -> Decimal:
     return rate
 
 
-def rate_for(name: str, vat_rates: dict) -> Decimal:
-    items = (vat_rates or {}).get("items") or {}
-    return _rate(items.get(name, (vat_rates or {}).get("default", "7")))
+def rate_for(name: str, vat_rates: dict, kind: str | None = None) -> Decimal:
+    """Steuersatz einer Position: Ausnahme je Produktname (items), sonst der Satz der Art
+    („speisen“/„getraenke“), sonst default."""
+    vat_rates = vat_rates or {}
+    items = vat_rates.get("items") or {}
+    if name in items:
+        return _rate(items[name])
+    if kind and vat_rates.get(kind) is not None:
+        return _rate(vat_rates[kind])
+    return _rate(vat_rates.get("default", "7"))
+
+
+def delivery_lines(fee, goods: list[tuple[Decimal, Decimal]], setting) -> list[tuple]:
+    """Lieferpauschale als Rechnungsposition(en).
+
+    setting "7"/"19": fester Satz. setting "anteilig": Die Pauschale ist Nebenleistung
+    und wird im Verhältnis der Warenwerte auf die Steuersätze verteilt (bei reinen
+    Speisebestellungen also eine Position zu 7 %). goods: [(Brutto- bzw. Nettobetrag, Satz)].
+    """
+    fee = money(fee)
+    if str(setting).strip().lower() != "anteilig":
+        return [(DELIVERY_NAME, 1, fee, _rate(setting))]
+    by_rate: dict[Decimal, Decimal] = {}
+    for amount, rate in goods:
+        by_rate[rate] = by_rate.get(rate, Decimal(0)) + amount
+    total = sum(by_rate.values(), Decimal(0))
+    if len(by_rate) <= 1 or total <= 0:
+        rate = next(iter(by_rate), Decimal(7))
+        return [(DELIVERY_NAME, 1, fee, rate)]
+    shares = {rate: money(fee * amount / total) for rate, amount in sorted(by_rate.items())}
+    largest = max(shares, key=lambda rate: (by_rate[rate], rate))
+    shares[largest] += fee - sum(shares.values(), Decimal(0))
+    return [(f"{DELIVERY_NAME} (Anteil {percent(rate)} %)", 1, share, rate)
+            for rate, share in shares.items() if share > 0]
+
+
+def local_date(value: datetime | None) -> date:
+    """Datum in Kiel für einen in UTC (ohne Zeitzone) gespeicherten Zeitpunkt."""
+    value = value or datetime.utcnow()
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=ZoneInfo("UTC"))
+    return value.astimezone(LOCAL_TZ).date()
 
 
 def compute_lines(raw_lines, prices_include_vat: bool):
@@ -242,7 +289,9 @@ def invoice_number(order) -> str:
     return f"RE-{order.id:05d}"
 
 
-def order_invoice_data(order, config: dict, business: dict) -> InvoiceData:
+def order_invoice_data(order, config: dict, business: dict, kinds: dict | None = None) -> InvoiceData:
+    """kinds: Name -> Art aus dem aktuellen Bestellformular, für ältere Bestellungen,
+    in denen die Art noch nicht gespeichert ist."""
     inv = business.get("invoice") or {}
     vat_rates = inv.get("vat_rates") or {}
     prices_include_vat = bool(inv.get("prices_include_vat", True))
@@ -250,11 +299,13 @@ def order_invoice_data(order, config: dict, business: dict) -> InvoiceData:
     for item in order.items():
         if item.get("unit_price") is None:
             raise InvoiceDataError(f"Position „{item['name']}“ hat noch keinen Preis (auf Anfrage).")
-        raw.append((item["name"], int(item["qty"]), item["unit_price"], rate_for(item["name"], vat_rates)))
+        kind = item.get("kind") or (kinds or {}).get(item["name"])
+        raw.append((item["name"], int(item["qty"]), item["unit_price"], rate_for(item["name"], vat_rates, kind)))
     if order.delivery_fee:
-        raw.append(("Lieferpauschale", 1, order.delivery_fee, _rate(vat_rates.get("delivery", "7"))))
+        goods = [(money(unit) * qty, rate) for _, qty, unit, rate in raw]
+        raw.extend(delivery_lines(order.delivery_fee, goods, vat_rates.get("delivery", "7")))
     lines, bases, taxes = compute_lines(raw, prices_include_vat)
-    issued = (order.confirmed_at or order.created_at or datetime.utcnow()).date()
+    issued = local_date(order.confirmed_at or order.created_at)
     buyer = order_buyer(order)
     seller = seller_settings(config, business)
     return InvoiceData(

@@ -1,2 +1,4 @@
 -r requirements.txt
 pytest==8.3.2
+# Text der PDF-Rechnung in den Tests auslesen
+pypdf==7.4.2
