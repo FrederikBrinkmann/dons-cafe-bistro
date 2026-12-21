@@ -43,7 +43,7 @@ def build_message(subject: str, recipients: list[str], body: str,
     erwarten: Date, Message-ID der eigenen Domain und ein Absender mit Namen."""
     name, addr = parseaddr(cfg["SMTP_FROM"])
     addr = addr or cfg["SMTP_FROM"]
-    name = name or cfg.get("BUSINESS_NAME") or "Don's Café & Bistro"
+    name = name or (cfg.get("BUSINESS_INFO") or {}).get("name") or "Don's Café & Bistro"
     domain = addr.rsplit("@", 1)[-1] if "@" in addr else None
 
     msg = MIMEMultipart()
