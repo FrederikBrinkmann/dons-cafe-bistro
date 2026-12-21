@@ -44,3 +44,16 @@ class Config:
     LEAD_TIME_HOURS = int(os.getenv("LEAD_TIME_HOURS", "48"))
 
     BUSINESS_DATA_FILE = SERVER_DIR / "data" / "business.yaml"
+
+    # Rechnungsangaben (§ 14 UStG, XRechnung). Nur in .env auf dem Server, nicht im Repo.
+    # SELLER_VAT_ID: USt-IdNr. (DE + 9 Ziffern) und/oder SELLER_TAX_NUMBER: Steuernummer
+    # vom Finanzamt. NICHT die persönliche 11-stellige Steuer-Identifikationsnummer.
+    SELLER_LEGAL_NAME = os.getenv("SELLER_LEGAL_NAME", "")
+    SELLER_VAT_ID = os.getenv("SELLER_VAT_ID", "")
+    SELLER_TAX_NUMBER = os.getenv("SELLER_TAX_NUMBER", "")
+    SELLER_IBAN = os.getenv("SELLER_IBAN", "")
+    SELLER_BIC = os.getenv("SELLER_BIC", "")
+    SELLER_BANK = os.getenv("SELLER_BANK", "")
+    SELLER_PHONE = os.getenv("SELLER_PHONE", "")
+    # Absender- und Kontaktadresse in der Rechnung; ohne Angabe die Versandadresse SMTP_FROM.
+    SELLER_EMAIL = os.getenv("SELLER_EMAIL", "")

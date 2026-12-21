@@ -5,7 +5,7 @@ Schlankes Flask-Backend, das
 - die statische Website (`../index.html`, `../agb.html`, `../impressum.html`, `../datenschutz.html`, `../assets/`) direkt ausliefert,
 - Catering-Bestellungen aus dem Formular auf der Website entgegennimmt (`POST /api/orders`),
 - den Chef per **Matrix** (z. B. matrix.org, mit dem Element-Client) benachrichtigt — Bestätigen/Ablehnen per Emoji-Reaktion (✅/❌) auf die Bot-Nachricht,
-- nach Bestätigung automatisch eine **PDF-Rechnung** erzeugt und sie dem Kunden per E-Mail zuschickt.
+- nach Bestätigung automatisch eine **PDF-Rechnung** erzeugt und sie dem Kunden per E-Mail zuschickt; Geschäftskunden mit Rechnungsanschrift bekommen zusätzlich eine **E-Rechnung (XRechnung 3.0, CII-XML)**.
 
 Der alte Ordner `_flask-app/` ist ein Relikt der Vorgängerversion und wird von diesem Backend **nicht** verwendet.
 
@@ -87,6 +87,33 @@ Danach ist die Website unter `http://127.0.0.1:8000` erreichbar.
 
 `.env` mit den Zugangsdaten eures Mail-Providers befüllen (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`). Ohne `SMTP_USER` wird der Mailversand übersprungen (nur geloggt), die Website funktioniert aber weiter.
 
+## Rechnungen und E-Rechnung (XRechnung)
+
+`services/einvoice.py` berechnet Netto, USt. und Brutto je Steuersatz; die PDF-Rechnung
+(`services/invoice.py`) und die XRechnung verwenden dieselben Zahlen.
+
+- **Preise:** Die Website zeigt Endkundenpreise inkl. USt. (`invoice.prices_include_vat: true`
+  in `data/business.yaml`). Der bestellte Bruttobetrag bleibt exakt erhalten, die USt. wird je
+  Satz herausgerechnet.
+- **Steuersätze:** `invoice.vat_rates` in `data/business.yaml` (Standard 7 %, Getränke 19 %,
+  Lieferpauschale 7 %). **Vor dem Livegang steuerlich prüfen lassen.**
+- **Verkäuferdaten:** Name, Inhaber und Anschrift in `data/business.yaml`; Steuer- und
+  Bankdaten nur in `.env` (`SELLER_VAT_ID` und/oder `SELLER_TAX_NUMBER`, `SELLER_IBAN`,
+  `SELLER_BIC`, `SELLER_BANK`). Die E-Mail in der Rechnung ist `SELLER_EMAIL`, sonst `SMTP_FROM`.
+  Eine USt-IdNr. muss „DE“ + 9 Ziffern haben; die persönliche 11-stellige
+  Steuer-Identifikationsnummer ist dafür nicht zulässig und wird abgelehnt.
+- **Wann gibt es eine XRechnung?** Nur wenn der Kunde im Bestellformular unter „Rechnung an
+  eine Firma“ Firma, Straße, PLZ und Ort angibt, alle Positionen einen Preis haben und die
+  Verkäuferdaten vollständig sind. Dann wird per Überweisung bezahlt (Frist
+  `invoice.payment_days`, Standard 14 Tage). Fehlt etwas, wird nur die PDF verschickt und der
+  Grund geloggt („Keine XRechnung für Bestellung …“). Käuferreferenz (BT-10) ist die
+  angegebene Bestellnummer/Leitweg-ID, sonst „Bestellung <Nr.>“.
+- **Datenbank:** Die neuen, optionalen Spalten (Firma, Rechnungsanschrift, Referenz) werden beim
+  Start automatisch in einer bestehenden `orders.db` ergänzt.
+- **Prüfung:** `KOSIT_HOME=/pfad/zum/kosit python -m pytest server/tests -q` prüft die erzeugte
+  XML zusätzlich mit dem KoSIT-Validator (validator.jar + XRechnung-Konfiguration unter
+  `configuration/`). Getestet mit Validator 1.6.3 und Konfiguration XRechnung 3.0.2 (2026-08-31).
+
 ## Docker
 
 ```bash
@@ -101,7 +128,8 @@ Startet zwei Container: `web` (Website + API) und `matrix-bot` (Sync-Prozess), b
 - [x] Echten Matrix-Bot-Account (Access-Token, Raum-ID, Chef-ID) in `.env` eintragen (siehe oben).
 - [x] Echte SMTP-Zugangsdaten eintragen (Resend, Domain `raum5.tech` verifiziert — Testsetup, echte Geschäftsdomain folgt noch).
 - [x] `STORE_NOTIFICATION_EMAIL` setzen (Fallback, falls Matrix mal ausfällt).
-- [ ] In `services/invoice.py` den Platzhalter `"[Kleinunternehmerregelung gem. §19 UStG / USt-IdNr — bitte ergänzen]"` durch die echten Steuerangaben ersetzen.
+- [ ] `SELLER_VAT_ID` bzw. `SELLER_TAX_NUMBER`, `SELLER_IBAN`, `SELLER_BIC`, `SELLER_BANK` in `.env` eintragen (siehe „Rechnungen“); ohne Steuernummer zeigt die PDF einen Hinweis und es gibt keine XRechnung.
+- [ ] Steuersätze in `data/business.yaml` (`invoice.vat_rates`) und die Angabe „inkl. USt.“ in den AGB steuerlich prüfen lassen.
 - [ ] `agb.html` und `impressum.html` (im Repo-Root) juristisch prüfen lassen — beide enthalten bewusst markierte Platzhalter.
 - [ ] Hosting-Ziel festlegen (Server/VPS mit Docker, Domain, HTTPS/Reverse-Proxy — hier noch nicht enthalten).
 - [ ] `SECRET_KEY` in Produktion auf einen zufälligen Wert setzen.

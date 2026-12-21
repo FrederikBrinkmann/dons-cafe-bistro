@@ -33,6 +33,13 @@ class Order(db.Model):
 
     confirmed_at = db.Column(db.DateTime, nullable=True)
 
+    # Optional, nur für Geschäftskunden: Rechnungsanschrift für die E-Rechnung (XRechnung).
+    company = db.Column(db.String(200), nullable=True)
+    billing_street = db.Column(db.String(200), nullable=True)
+    billing_postcode = db.Column(db.String(10), nullable=True)
+    billing_city = db.Column(db.String(100), nullable=True)
+    buyer_reference = db.Column(db.String(100), nullable=True)  # Bestellnummer oder Leitweg-ID
+
     def items(self) -> list[dict]:
         import json
 

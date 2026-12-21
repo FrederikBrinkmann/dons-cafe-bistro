@@ -3,9 +3,11 @@ from pathlib import Path
 
 import yaml
 from flask import Flask
+from sqlalchemy import inspect, text
 
 from .config import Config
 from .extensions import db
+from .models import Order
 from .routes.api import api_bp
 from .routes.site import site_bp
 
@@ -17,6 +19,25 @@ def _load_business_info(path: Path) -> dict:
     except FileNotFoundError:
         logging.getLogger(__name__).warning("business.yaml nicht gefunden unter %s", path)
         return {}
+
+
+def _add_missing_columns() -> None:
+    """Ergänzt neue, optionale Spalten in einer bestehenden Datenbank.
+
+    db.create_all() legt nur fehlende Tabellen an, keine Spalten; ohne diesen Schritt
+    würde eine produktive orders.db nach dem Update nicht mehr funktionieren. Nur
+    nullable Spalten, daher ist ADD COLUMN gefahrlos und idempotent."""
+    table = Order.__table__
+    existing = {column["name"] for column in inspect(db.engine).get_columns(table.name)}
+    for column in table.columns:
+        if column.name in existing:
+            continue
+        if not column.nullable:
+            raise RuntimeError(f"Pflichtspalte {column.name} fehlt in {table.name}; Migration nötig.")
+        ddl = column.type.compile(dialect=db.engine.dialect)
+        with db.engine.begin() as connection:
+            connection.execute(text(f'ALTER TABLE {table.name} ADD COLUMN "{column.name}" {ddl}'))
+        logging.getLogger(__name__).info("Spalte %s.%s ergänzt.", table.name, column.name)
 
 
 def create_app(config_class: type = Config) -> Flask:
@@ -38,6 +59,7 @@ def create_app(config_class: type = Config) -> Flask:
 
     with app.app_context():
         db.create_all()
+        _add_missing_columns()
 
     return app
 

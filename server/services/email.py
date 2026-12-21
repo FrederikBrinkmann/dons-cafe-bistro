@@ -12,7 +12,8 @@ from flask import current_app
 log = logging.getLogger(__name__)
 
 
-def _send(subject: str, recipients: list[str], body: str, attachment: tuple[str, bytes] | None = None) -> None:
+def _send(subject: str, recipients: list[str], body: str,
+          attachments: list[tuple[str, bytes, str]] | None = None) -> None:
     cfg = current_app.config
     if not cfg.get("SMTP_USER"):
         log.warning("SMTP_USER nicht gesetzt — E-Mail-Versand übersprungen: %s an %s", subject, recipients)
@@ -27,9 +28,8 @@ def _send(subject: str, recipients: list[str], body: str, attachment: tuple[str,
     msg["To"] = ", ".join(recipients)
     msg.attach(MIMEText(body, "plain", "utf-8"))
 
-    if attachment:
-        filename, content = attachment
-        part = MIMEApplication(content, _subtype="pdf")
+    for filename, content, subtype in attachments or []:
+        part = MIMEApplication(content, _subtype=subtype)
         part.add_header("Content-Disposition", "attachment", filename=filename)
         msg.attach(part)
 
@@ -73,7 +73,11 @@ def send_store_notification_fallback(order, business_name: str) -> None:
     _send(f"Neue Bestellung #{order.id} — {business_name}", [store_email], "\n".join(lines))
 
 
-def send_customer_confirmation(order, business_name: str, pdf_bytes: bytes) -> None:
+def send_customer_confirmation(order, business_name: str, pdf_bytes: bytes,
+                               xml_bytes: bytes | None = None) -> None:
+    attachments = [(f"Rechnung-{order.id:05d}.pdf", pdf_bytes, "pdf")]
+    if xml_bytes:
+        attachments.append((f"Rechnung-{order.id:05d}-XRechnung.xml", xml_bytes, "xml"))
     body = (
         f"Hallo {order.customer_name},\n\n"
         f"vielen Dank! Deine Bestellung #{order.id} bei {business_name} wurde bestätigt.\n\n"
@@ -81,15 +85,17 @@ def send_customer_confirmation(order, business_name: str, pdf_bytes: bytes) -> N
         + (f" um {order.pickup_time} Uhr" if order.pickup_time else "")
         + ".\n"
         f"Gesamtsumme: {order.total_estimate:.2f} €\n\n"
-        "Die Rechnung findest du im Anhang als PDF.\n"
-        "Zahlung erfolgt bei Abholung bzw. Lieferung.\n\n"
-        f"Bis bald,\n{business_name}"
+        + ("Die Rechnung findest du im Anhang als PDF und als E-Rechnung (XRechnung, XML).\n"
+           if xml_bytes else "Die Rechnung findest du im Anhang als PDF.\n")
+        + ("Bitte überweise den Betrag innerhalb der in der Rechnung genannten Frist.\n\n"
+           if xml_bytes else "Zahlung erfolgt bei Abholung bzw. Lieferung.\n\n")
+        + f"Bis bald,\n{business_name}"
     )
     _send(
         f"Bestellbestätigung #{order.id} — {business_name}",
         [order.email],
         body,
-        attachment=(f"Rechnung-{order.id:05d}.pdf", pdf_bytes),
+        attachments=attachments,
     )
 
 
