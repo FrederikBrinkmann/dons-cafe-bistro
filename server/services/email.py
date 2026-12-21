@@ -5,7 +5,9 @@ import logging
 import smtplib
 from email.mime.application import MIMEApplication
 from email.mime.multipart import MIMEMultipart
+from email.header import Header
 from email.mime.text import MIMEText
+from email.utils import formataddr, formatdate, make_msgid, parseaddr
 
 from flask import current_app
 
@@ -22,10 +24,16 @@ def _send(subject: str, recipients: list[str], body: str,
         log.warning("Kein Empfänger für E-Mail '%s' — Versand übersprungen.", subject)
         return
 
+    # Spamfilter bewerten fehlende oder kaputte Kopfzeilen negativ: Date und Message-ID
+    # sind Pflicht bzw. üblich, und im From darf nur der Anzeigename kodiert werden
+    # ("Don's Café" enthält é), nie die Adresse selbst.
+    name, address = parseaddr(cfg["SMTP_FROM"])
     msg = MIMEMultipart()
-    msg["Subject"] = subject
-    msg["From"] = cfg["SMTP_FROM"]
+    msg["Subject"] = Header(subject, "utf-8")
+    msg["From"] = formataddr((name, address), "utf-8")
     msg["To"] = ", ".join(recipients)
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=address.rpartition("@")[2] or None)
     msg.attach(MIMEText(body, "plain", "utf-8"))
 
     for filename, content, subtype in attachments or []:
@@ -39,9 +47,20 @@ def _send(subject: str, recipients: list[str], body: str,
             if server_cls is smtplib.SMTP and cfg.get("SMTP_USE_TLS", True):
                 server.starttls()
             server.login(cfg["SMTP_USER"], cfg["SMTP_PASSWORD"])
-            server.sendmail(cfg["SMTP_FROM"], recipients, msg.as_string())
+            server.sendmail(address, recipients, msg.as_string())
     except (smtplib.SMTPException, OSError) as exc:
         log.error("E-Mail-Versand fehlgeschlagen ('%s' an %s): %s", subject, recipients, exc)
+
+
+def _signature(business_name: str) -> str:
+    """Absenderangaben unter Kundenmails: Name, Anschrift, Telefon, Website."""
+    info = current_app.config.get("BUSINESS_INFO") or {}
+    lines = [business_name, info.get("address", "").removesuffix(", Germany")]
+    if info.get("phone"):
+        lines.append(f"Telefon: {info['phone']}")
+    if info.get("website"):
+        lines.append(info["website"])
+    return "\n".join(line for line in lines if line)
 
 
 def send_store_notification_fallback(order, business_name: str) -> None:
@@ -89,7 +108,7 @@ def send_customer_confirmation(order, business_name: str, pdf_bytes: bytes,
            if xml_bytes else "Die Rechnung findest du im Anhang als PDF.\n")
         + ("Bitte überweise den Betrag innerhalb der in der Rechnung genannten Frist.\n\n"
            if xml_bytes else "Zahlung erfolgt bei Abholung bzw. Lieferung.\n\n")
-        + f"Bis bald,\n{business_name}"
+        + f"Bis bald,\n{_signature(business_name)}"
     )
     _send(
         f"Bestellbestätigung #{order.id} — {business_name}",
@@ -105,6 +124,6 @@ def send_customer_rejection(order, business_name: str) -> None:
         f"leider können wir deine Bestellung #{order.id} bei {business_name} nicht wie angefragt "
         "annehmen (z. B. wegen Verfügbarkeit oder Terminüberschneidung).\n\n"
         f"Ruf uns gerne an, dann finden wir eine Alternative: {business_name}.\n\n"
-        "Es tut uns leid für die Umstände."
+        f"Es tut uns leid für die Umstände.\n\n{_signature(business_name)}"
     )
     _send(f"Zu deiner Bestellung #{order.id} — {business_name}", [order.email], body)
