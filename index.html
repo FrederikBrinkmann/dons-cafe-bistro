@@ -253,6 +253,11 @@
   /* Wunschtag: waagerecht scrollbare Tagesauswahl, technisch eine Radio-Gruppe (Pfeiltasten, Screenreader) */
   .daypick{border:0;min-width:0}
   .daypick legend{display:block;padding:0;font-size:.78rem;font-weight:700;margin-bottom:6px;color:var(--ink)}
+  .cal-open{display:inline-flex;align-items:center;gap:7px;min-height:32px;margin:0 0 2px;padding:4px 2px;border:0;background:none;font:inherit;font-size:.84rem;font-weight:700;color:var(--green);cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-align:left}
+  .cal-open svg{width:15px;height:15px;flex:0 0 auto}
+  .cal-open:hover{color:var(--green-deep)}
+  .cal-open:focus-visible{outline:2px solid var(--green-deep);outline-offset:2px;border-radius:4px}
+  .cal-open[aria-expanded="true"]{text-decoration:none}
   .days-wrap{display:flex;align-items:center;gap:6px}
   .days{display:flex;gap:8px;flex:1;min-width:0;overflow-x:auto;scroll-snap-type:x proximity;scroll-padding:0 3px;overscroll-behavior-x:contain;padding:4px 3px 10px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
   .daypick .day{position:relative;flex:0 0 auto;scroll-snap-align:start;cursor:pointer;display:block;margin:0;font-size:1rem}
@@ -260,13 +265,12 @@
   .day span{display:flex;flex-direction:column;align-items:center;justify-content:center;width:60px;min-height:74px;padding:8px 2px;border:1.5px solid var(--line);border-radius:12px;background:var(--white);color:var(--ink);line-height:1.15;transition:.2s}
   .day small{font-size:.68rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
   .day b{font-size:1.3rem;font-weight:800;margin:3px 0 2px}
-  .day.later span{border-style:dashed;width:76px}
-  .day.later b{font-size:.95rem;margin:4px 0}
   .day:hover span{border-color:var(--green)}
   .day input:checked+span{background:var(--green);border-color:var(--green);color:#fff}
   .day input:checked+span small{color:rgba(255,255,255,.85)}
-  .day input:focus-visible+span{box-shadow:0 0 0 3px rgba(88,92,59,.35);border-color:var(--green)}
-  .daypick.invalid .day span{border-color:#c0564b}
+  .day input:focus-visible+span{outline:2px solid var(--green-deep);outline-offset:2px;border-color:var(--green)}
+  .daypick.invalid legend{color:#c0564b}
+  .daypick.invalid .days{box-shadow:inset 0 0 0 1.5px #c0564b;border-radius:14px}
   .days-nav{display:none;flex:0 0 auto;width:34px;height:34px;margin-bottom:6px;border:1px solid var(--line);border-radius:50%;background:var(--white);color:var(--green);font-size:1.3rem;line-height:1;cursor:pointer;align-items:center;justify-content:center;transition:.2s}
   .days-nav:hover{background:var(--green);color:#fff;border-color:var(--green)}
   .days-nav:disabled{opacity:.35;cursor:default;background:var(--white);color:var(--green);border-color:var(--line)}
@@ -535,7 +539,7 @@
             <label><input type="radio" name="method" value="Lieferung"><span data-de="Lieferung<small>pauschal 50 €</small>" data-en="Delivery<small>flat €50</small>">Lieferung<small>pauschal 50 €</small></span></label>
           </div>
 
-          <div class="prod-cat" data-kind="speisen">
+          <div class="prod-cat" data-kind="speisen" data-invoice-prefix="Bagel">
             <h4 data-de="Bagels &amp; Sandwiches" data-en="Bagels &amp; sandwiches">Bagels & Sandwiches</h4>
             <div class="prod-grid">
               <div class="prod" data-name="Cheddar" data-price="8.00"><div class="p-info"><div class="p-name"><span class="tag veg" title="Vegetarisch">Veggie</span>Cheddar</div><div class="p-desc">Frischkäse, Tomate, Gurke, Salat</div></div><div class="p-right"><span class="p-price">8,00 €</span><div class="qty"><button type="button" data-act="dec">−</button><span class="qv">0</span><button type="button" data-act="inc">+</button></div></div></div>
@@ -562,7 +566,7 @@
                 <div class="prod variant" data-name="Avocado (vegetarisch)" data-price="7.50"><span class="tag veg" data-de="vegetarisch" data-en="vegetarian">vegetarisch</span><div class="p-right"><span class="p-price">7,50 €</span><div class="qty"><button type="button" data-act="dec" aria-label="Avocado (vegetarisch): weniger">−</button><span class="qv">0</span><button type="button" data-act="inc" aria-label="Avocado (vegetarisch): mehr">+</button></div></div></div>
                 <div class="prod variant" data-name="Avocado (vegan)" data-price="7.50"><span class="tag vgn" data-de="vegan" data-en="vegan">vegan</span><div class="p-right"><span class="p-price">7,50 €</span><div class="qty"><button type="button" data-act="dec" aria-label="Avocado (vegan): weniger">−</button><span class="qv">0</span><button type="button" data-act="inc" aria-label="Avocado (vegan): mehr">+</button></div></div></div>
               </div>
-              <div class="prod" data-name="Eggdrop Sandwich" data-price="8.00"><div class="p-info"><div class="p-name"><span class="tag veg" title="Vegetarisch">Veggie</span>Eggdrop Sandwich</div><div class="p-desc">Brioche, Käse, Rührei, Sriracha-Mayo</div></div><div class="p-right"><span class="p-price">8,00 €</span><div class="qty"><button type="button" data-act="dec">−</button><span class="qv">0</span><button type="button" data-act="inc">+</button></div></div></div>
+              <div class="prod" data-name="Eggdrop Sandwich" data-price="8.00" data-invoice-name="Eggdrop Sandwich"><div class="p-info"><div class="p-name"><span class="tag veg" title="Vegetarisch">Veggie</span>Eggdrop Sandwich</div><div class="p-desc">Brioche, Käse, Rührei, Sriracha-Mayo</div></div><div class="p-right"><span class="p-price">8,00 €</span><div class="qty"><button type="button" data-act="dec">−</button><span class="qv">0</span><button type="button" data-act="inc">+</button></div></div></div>
             </div>
           </div>
 
@@ -611,12 +615,13 @@
               <div class="days" id="dayList"></div>
               <button type="button" class="days-nav" id="daysNext" tabindex="-1" aria-hidden="true">›</button>
             </div>
+            <button type="button" class="cal-open" id="calOpen" aria-controls="laterField" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></svg><span data-de="Anderes Datum im Kalender wählen" data-en="Pick another date from the calendar">Anderes Datum im Kalender wählen</span></button>
           </fieldset>
           <div class="form-row">
-            <div class="field" id="laterField" hidden><label for="iDateLater" data-de="Anderes Datum" data-en="Other date">Anderes Datum</label><input type="date" id="iDateLater"></div>
+            <div class="field" id="laterField" hidden><label for="iDateLater" data-de="Datum aus dem Kalender" data-en="Date from calendar">Datum aus dem Kalender</label><input type="date" id="iDateLater"></div>
             <div class="field"><label for="iTime" data-de="Uhrzeit" data-en="Time">Uhrzeit</label><select id="iTime" aria-describedby="slotNote"></select></div>
           </div>
-          <p class="notes slot-note" id="slotNote" data-de="Bestellen kannst du rund um die Uhr. Don nimmt Bestellungen zwischen 8 und 18 Uhr an oder lehnt sie ab und meldet sich dann per E-Mail." data-en="You can order around the clock. Don accepts or declines orders between 8:00 and 18:00 and then gets back to you by email.">Bestellen kannst du rund um die Uhr. Don nimmt Bestellungen zwischen 8 und 18 Uhr an oder lehnt sie ab und meldet sich dann per E-Mail.</p>
+          <p class="notes slot-note" id="slotNote" data-de="Termine frühestens 48 Stunden im Voraus. Bestellen kannst du rund um die Uhr. Don nimmt Bestellungen zwischen 8 und 18 Uhr an oder lehnt sie ab und meldet sich dann per E-Mail." data-en="Dates at least 48 hours ahead. You can order around the clock. Don accepts or declines orders between 8:00 and 18:00 and then gets back to you by email.">Termine frühestens 48 Stunden im Voraus. Bestellen kannst du rund um die Uhr. Don nimmt Bestellungen zwischen 8 und 18 Uhr an oder lehnt sie ab und meldet sich dann per E-Mail.</p>
           <div class="field" id="addrField" hidden><label data-de="Lieferadresse" data-en="Delivery address">Lieferadresse</label><input type="text" id="iAddr" data-de-ph="Straße, Nr., PLZ Kiel" data-en-ph="Street, no., ZIP Kiel" placeholder="Straße, Nr., PLZ Kiel"></div>
         </div>
 
@@ -669,7 +674,7 @@
           <button type="button" class="btn-next" id="btnNext" data-de="Weiter →" data-en="Next →">Weiter →</button>
           <button type="submit" class="btn-submit" id="btnSubmit" hidden data-de="Zahlungspflichtig bestellen →" data-en="Place binding order →">Zahlungspflichtig bestellen →</button>
         </div>
-        <div class="step-hint" id="stepHint"></div>
+        <div class="step-hint" id="stepHint" role="alert"></div>
         <div class="form-status" id="formStatus" style="display:none"></div>
         <p class="call-hint" data-de="Oder ruf direkt an: 0178 9303643" data-en="Or call directly: +49 178 9303643">Oder ruf direkt an: 0178 9303643</p>
       </form>
@@ -842,10 +847,10 @@
   document.querySelectorAll('input[name="method"]').forEach(function(r){r.addEventListener('change',function(){setMethod(this.value);});});
 
   /* ===== TERMIN: Tag und Uhrzeit (24 h), Regeln aus GET /api/order-slots ===== */
-  var S=window.DonsSlots,slotCfg=S.DEFAULTS,clockBase=null,clockAt=0,pickedDay='',pickedTime='';
+  var S=window.DonsSlots,slotCfg=S.DEFAULTS,clockBase=null,clockAt=0,pickedDay='',pickedTime='',timeLost=false;
   var dayList=document.getElementById('dayList'),timeSel=document.getElementById('iTime');
   var laterField=document.getElementById('laterField'),laterInput=document.getElementById('iDateLater');
-  var daysPrev=document.getElementById('daysPrev'),daysNext=document.getElementById('daysNext');
+  var daysPrev=document.getElementById('daysPrev'),daysNext=document.getElementById('daysNext'),calOpen=document.getElementById('calOpen');
   var WD={de:['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'],en:['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday']};
   var MO={de:['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'],en:['January','February','March','April','May','June','July','August','September','October','November','December']};
   var pad=function(n){return String(n).padStart(2,'0');};
@@ -876,40 +881,66 @@
       var d=new Date(S.parse(iso));
       dayList.appendChild(dayChip(iso,WD[lang][d.getUTCDay()].slice(0,lang==='en'?3:2),String(d.getUTCDate()),MO[lang][d.getUTCMonth()].slice(0,3),fmtDay(iso,true)));
     });
-    var first=days.length?S.parse(days[days.length-1])+864e5:now,last=Math.floor(now/864e5)*864e5+slotCfg.max_days*864e5;
-    laterInput.min=S.isoDate(first);laterInput.max=S.isoDate(last);
-    if(first<=last)dayList.appendChild(dayChip('later',t('Anderes','Other'),t('Datum','date'),t('wählen','…'),t('Anderes Datum wählen','Choose another date'),'later'));
-    else if(pickedDay==='later')pickedDay='';
-    laterField.hidden=(pickedDay!=='later');
+    /* der Kalender deckt alle buchbaren Tage ab, auch die aus der Leiste */
+    laterInput.min=days.length?days[0]:S.isoDate(now);
+    laterInput.max=S.isoDate(Math.floor(now/864e5)*864e5+slotCfg.max_days*864e5);
+    showCalendar(pickedDay==='later');
     dayList.scrollLeft=scroll;
     renderTimes();updateDayNav();
   }
+  function showCalendar(on){laterField.hidden=!on;calOpen.setAttribute('aria-expanded',on?'true':'false');}
+  /* Uhrzeiten nach Tageszeit gruppiert, damit niemand an 00:15, 00:30 … vorbeiscrollen muss */
+  var DAYPARTS=[[0,'Nachts (0–6 Uhr)','Night (0–6)'],[360,'Vormittags (6–12 Uhr)','Morning (6–12)'],[720,'Nachmittags (12–18 Uhr)','Afternoon (12–18)'],[1080,'Abends (18–24 Uhr)','Evening (18–24)']];
+  function partOf(hm){var m=S.toMin(hm),k=0;DAYPARTS.forEach(function(p,i){if(m>=p[0])k=i;});return k;}
+  function option(parent,value,text){var o=document.createElement('option');o.value=value;o.textContent=text;parent.appendChild(o);return o;}
+  /* am angebrochenen ersten Tag ist die erste Uhrzeit schon zu früh: dann ist eine Uhrzeit Pflicht */
+  function partialDay(date){return !!date&&!slotCfg.time_required&&S.check(slotCfg,nowMs(),date,'')==='time_required';}
   function renderTimes(){
-    var date=currentDate(),list=(date&&!isNaN(S.parse(date)))?S.timesFor(slotCfg,date,nowMs()):[];
+    var date=currentDate(),ok=date&&!isNaN(S.parse(date)),list=ok?S.timesFor(slotCfg,date,nowMs()):[],partial=ok&&partialDay(date);
+    timeLost=!!(ok&&pickedTime&&list.indexOf(pickedTime)<0);
     timeSel.innerHTML='';
-    var o=document.createElement('option');o.value='';
-    o.textContent=!date?t('Bitte zuerst einen Tag wählen','Please choose a day first'):slotCfg.time_required?t('Bitte wählen','Please choose'):t('Ohne feste Uhrzeit','No specific time');
-    timeSel.appendChild(o);
-    list.forEach(function(hm){var op=document.createElement('option');op.value=hm;op.textContent=hm+t(' Uhr','');timeSel.appendChild(op);});
+    var from=partial?t(' (ab '+list[0]+' Uhr)',' (from '+list[0]+')'):'';
+    if(!date)option(timeSel,'',t('Bitte zuerst einen Tag wählen','Please choose a day first'));
+    if(timeLost)option(timeSel,'',t('Bitte neu wählen','Please choose again')+from).disabled=true;
+    if(date&&!partial&&!slotCfg.time_required)option(timeSel,'',t('Ohne feste Uhrzeit','No specific time'));
+    else if(date&&!timeLost)option(timeSel,'',t('Bitte wählen','Please choose')+from);
+    var grouped=list.length>12&&partOf(list[0])!==partOf(list[list.length-1]),group=null,part=-1;
+    list.forEach(function(hm){
+      if(grouped&&partOf(hm)!==part){part=partOf(hm);group=document.createElement('optgroup');group.label=t(DAYPARTS[part][1],DAYPARTS[part][2]);timeSel.appendChild(group);}
+      option(grouped?group:timeSel,hm,hm+t(' Uhr',''));
+    });
     timeSel.disabled=!date;
-    if(list.indexOf(pickedTime)>=0)timeSel.value=pickedTime;
+    if(timeLost)timeSel.selectedIndex=0;else if(list.indexOf(pickedTime)>=0)timeSel.value=pickedTime;
+  }
+  function lostTimeHint(){
+    if(!timeLost)return false;
+    markInvalid('iTime');
+    showHint(t('Die gewählte Uhrzeit '+pickedTime+' Uhr ist an diesem Tag nicht frei. Bitte wähle eine andere.','The chosen time '+pickedTime+' is not available on this day. Please choose another one.'));
+    return true;
   }
   function renderNote(){
     var n=document.getElementById('slotNote'),a=slotCfg.decision_start,b=slotCfg.decision_end;
-    n.setAttribute('data-de','Bestellen kannst du rund um die Uhr. Don nimmt Bestellungen zwischen '+a.replace(/^0/,'').replace(/:00$/,'')+' und '+b.replace(/^0/,'').replace(/:00$/,'')+' Uhr an oder lehnt sie ab und meldet sich dann per E-Mail.');
-    n.setAttribute('data-en','You can order around the clock. Don accepts or declines orders between '+a+' and '+b+' and then gets back to you by email.');
+    var h=slotCfg.lead_hours;
+    n.setAttribute('data-de','Termine frühestens '+h+' Stunden im Voraus. Bestellen kannst du rund um die Uhr. Don nimmt Bestellungen zwischen '+a.replace(/^0/,'').replace(/:00$/,'')+' und '+b.replace(/^0/,'').replace(/:00$/,'')+' Uhr an oder lehnt sie ab und meldet sich dann per E-Mail.');
+    n.setAttribute('data-en','Dates at least '+h+' hours ahead. You can order around the clock. Don accepts or declines orders between '+a+' and '+b+' and then gets back to you by email.');
     n.textContent=n.getAttribute('data-'+lang);
   }
   function updateDayNav(){daysPrev.disabled=dayList.scrollLeft<=4;daysNext.disabled=dayList.scrollLeft+dayList.clientWidth>=dayList.scrollWidth-4;}
   dayList.addEventListener('scroll',updateDayNav,{passive:true});
   [daysPrev,daysNext].forEach(function(b,k){b.addEventListener('click',function(){dayList.scrollBy({left:(k?1:-1)*dayList.clientWidth*.8,behavior:'smooth'});});});
   dayList.addEventListener('change',function(e){
-    pickedDay=e.target.value;laterField.hidden=(pickedDay!=='later');clearInvalid();
+    pickedDay=e.target.value;showCalendar(false);clearInvalid();
     e.target.closest('.day').scrollIntoView({block:'nearest',inline:'nearest'});
-    renderTimes();
+    renderTimes();lostTimeHint();
   });
-  laterInput.addEventListener('change',function(){clearInvalid();renderTimes();});
-  timeSel.addEventListener('change',function(){pickedTime=timeSel.value;clearInvalid();});
+  calOpen.addEventListener('click',function(){
+    pickedDay='later';clearInvalid();
+    dayList.querySelectorAll('input').forEach(function(i){i.checked=false;});
+    showCalendar(true);renderTimes();laterInput.focus();
+    try{if(laterInput.showPicker)laterInput.showPicker();}catch(e){}
+  });
+  laterInput.addEventListener('change',function(){clearInvalid();renderTimes();lostTimeHint();});
+  timeSel.addEventListener('change',function(){pickedTime=timeSel.value;timeLost=false;clearInvalid();});
   fetch('api/order-slots',{cache:'no-store'})
     .then(function(r){return r.ok?r.json():null;})
     .then(function(c){
@@ -923,32 +954,58 @@
     progressBar.style.width=(step/TOTAL*100)+'%';
     stepEls.forEach(function(s){var n=+s.getAttribute('data-step');s.classList.toggle('active',n===step);s.classList.toggle('done',n<step);});
     btnBack.hidden=(step===1);btnNext.hidden=(step===TOTAL);btnSubmit.hidden=(step!==TOTAL);
-    hint.classList.remove('show');
+    hint.classList.remove('show');hint.textContent='';
     if(step===2)renderDays();
     if(step===3)buildReview();
     if(scroll){var c=document.getElementById('caterCard');var y=c.getBoundingClientRect().top+window.pageYOffset-90;window.scrollTo({top:y,behavior:'smooth'});}
   }
   function showHint(m){hint.textContent=m;hint.classList.add('show');}
-  function markInvalid(id){var f=document.getElementById(id).closest('.field');if(f)f.classList.add('invalid');}
-  function clearInvalid(){document.querySelectorAll('.field.invalid').forEach(function(f){f.classList.remove('invalid');});}
+  /* Fehler auch für Screenreader: aria-invalid, Verweis auf den Hinweis (role=alert), Fokus aufs Feld */
+  function controlsOf(id){var el=document.getElementById(id);return id==='dayList'?[].slice.call(el.querySelectorAll('input')):[el];}
+  function markInvalid(id){
+    var f=document.getElementById(id).closest('.field');if(f)f.classList.add('invalid');
+    controlsOf(id).forEach(function(c){
+      c.setAttribute('aria-invalid','true');
+      var d=(c.getAttribute('aria-describedby')||'').split(' ').filter(Boolean);
+      if(d.indexOf('stepHint')<0){d.unshift('stepHint');c.setAttribute('aria-describedby',d.join(' '));}
+    });
+  }
+  function focusInvalid(){
+    var panel=document.querySelector('.step-panel.active')||document,first=panel.querySelector('[aria-invalid="true"]');
+    if(!first)return;
+    if(first.name==='pday'){var c=dayList.querySelector('input:checked');first=c||first;}
+    first.focus({preventScroll:true});first.scrollIntoView({block:'center',behavior:'smooth'});
+  }
+  function clearInvalid(){
+    hint.classList.remove('show');
+    document.querySelectorAll('.field.invalid').forEach(function(f){f.classList.remove('invalid');});
+    document.querySelectorAll('[aria-invalid="true"]').forEach(function(c){
+      c.removeAttribute('aria-invalid');
+      var d=(c.getAttribute('aria-describedby')||'').split(' ').filter(function(x){return x&&x!=='stepHint';});
+      if(d.length)c.setAttribute('aria-describedby',d.join(' '));else c.removeAttribute('aria-describedby');
+    });
+  }
 
   function validate(s){
     clearInvalid();
     if(s===1){var c=collect();if(c.items.length===0){showHint(t('Bitte wähle mindestens ein Produkt aus.','Please select at least one product.'));return false;}
       if(c.subtotal>0&&c.subtotal<MIN_ORDER){showHint(t('Mindestbestellwert 50 € (Waren) – bitte lege noch etwas dazu.','Minimum order €50 (goods) – please add a bit more.'));return false;}return true;}
     if(s===2){var err=S.check(slotCfg,nowMs(),currentDate(),timeSel.value),h=slotCfg.lead_hours;
+      if(timeLost&&currentDate()){lostTimeHint();focusInvalid();return false;}
       if(err){
+        var partial=err==='time_required'&&partialDay(currentDate()),first=partial?S.timesFor(slotCfg,currentDate(),nowMs())[0]:'';
         var msgs={date:[pickedDay==='later'?'Bitte ein Datum eingeben.':'Bitte einen Wunschtag wählen.',pickedDay==='later'?'Please enter a date.':'Please choose a day.'],
           time:['Bitte eine Uhrzeit aus der Liste wählen.','Please choose a time from the list.'],
-          time_required:['Bitte eine Uhrzeit wählen.','Please choose a time.'],
+          time_required:partial?['Bitte eine Uhrzeit wählen: An diesem Tag geht es frühestens um '+first+' Uhr.','Please choose a time: on this day the earliest is '+first+'.']:['Bitte eine Uhrzeit wählen.','Please choose a time.'],
           lead:['Bitte mindestens '+h+' Stunden im Voraus bestellen.','Please order at least '+h+' hours in advance.'],
           far:['Bestellungen sind höchstens '+slotCfg.max_days+' Tage im Voraus möglich. Bitte ruf uns an.','Orders are possible at most '+slotCfg.max_days+' days ahead. Please call us.']};
         markInvalid(err==='time'||err==='time_required'?'iTime':pickedDay==='later'?'iDateLater':'dayList');
         showHint(t(msgs[err][0],msgs[err][1]));
         if(err==='lead')renderDays();
+        focusInvalid();
         return false;
       }
-      if(method==='Lieferung'&&!document.getElementById('iAddr').value){markInvalid('iAddr');showHint(t('Bitte Lieferadresse angeben.','Please enter a delivery address.'));return false;}return true;}
+      if(method==='Lieferung'&&!document.getElementById('iAddr').value){markInvalid('iAddr');showHint(t('Bitte Lieferadresse angeben.','Please enter a delivery address.'));focusInvalid();return false;}return true;}
     return true;
   }
   btnNext.addEventListener('click',function(){if(validate(step)&&step<TOTAL){step++;render(true);}});
@@ -969,11 +1026,12 @@
     if(bizAny){biz.forEach(function(f){if(!f.value.trim()||!f.checkValidity()){markInvalid(f.id);ok=false;}});}
     if(!ok&&agbBox.checked&&bizAny&&document.getElementById('iName').value&&em.value&&em.checkValidity()){
       showHint(t('Bitte Firma, Straße, PLZ (5 Ziffern) und Ort der Rechnungsanschrift vollständig angeben.','Please complete company, street, postcode (5 digits) and city of the billing address.'));
-      return;
+      focusInvalid();return;
     }
     if(!ok){
+      if(!agbBox.checked)agbBox.setAttribute('aria-invalid','true');
       showHint(agbBox.checked?t('Bitte Name und eine gültige E-Mail angeben.','Please enter your name and a valid email.'):t('Bitte akzeptiere die AGB, um die Bestellung verbindlich abzusenden.','Please accept the terms & conditions to submit your order.'));
-      return;
+      focusInvalid();return;
     }
     var c=collect();
     var payload={

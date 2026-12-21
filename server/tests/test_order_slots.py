@@ -60,8 +60,11 @@ def test_first_day_offers_only_times_after_lead_time():
     assert r.times_for(date(2026, 12, 23), now)[:2] == ["14:15", "14:30"]
     assert r.times_for(date(2026, 12, 24), now)[0] == "08:00"
     assert r.bookable_days(now, 3) == [date(2026, 12, 23), date(2026, 12, 24), date(2026, 12, 25)]
-    # ohne Uhrzeit zählt die letzte Uhrzeit des Tages (PR18): der erste Tag bleibt buchbar
-    assert r.check("2026-12-23", "", now) == datetime(2026, 12, 23, 18, 0)
+    # Ohne Uhrzeit zählt die erste Uhrzeit des Tages: Am angebrochenen ersten Tag (08:00 läge
+    # vor Ablauf der 48 Stunden) muss der Kunde eine Uhrzeit wählen und erfährt die früheste.
+    with pytest.raises(SlotError, match="frühestens um 14:15 Uhr"):
+        r.check("2026-12-23", "", now)
+    assert r.check("2026-12-24", "", now) == datetime(2026, 12, 24, 8, 0)
     with pytest.raises(SlotError, match="48 Stunden"):
         r.check("2026-12-23", "14:00", now)
     r.check("2026-12-23", "14:15", now)
@@ -76,7 +79,7 @@ def test_day_without_free_time_is_not_offered():
 
 
 def test_every_day_is_bookable_including_mondays_and_holidays():
-    days = rules(**DAYTIME).bookable_days(datetime(2026, 12, 21, 9, 0))
+    days = rules(**DAYTIME, ORDER_DAYS_SHOWN=60).bookable_days(datetime(2026, 12, 21, 9, 0))
     assert len(days) == 60
     assert all((b - a).days == 1 for a, b in zip(days, days[1:]))
     assert date(2026, 12, 28) in days and date(2027, 1, 1) in days  # Montag, Neujahr

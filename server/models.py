@@ -26,12 +26,16 @@ class Order(db.Model):
     agb_accepted = db.Column(db.Boolean, nullable=False, default=False)
     lang = db.Column(db.String(2), nullable=False, default="de")
 
-    status = db.Column(db.String(20), nullable=False, default="neu")  # neu | bestaetigt | abgelehnt
+    status = db.Column(db.String(20), nullable=False, default="neu")  # neu | bestaetigt | abgelehnt | storniert
+    # Entscheidung, die Don außerhalb der Annahmezeit getroffen hat ("bestaetigen" | "ablehnen");
+    # wird zu Beginn der nächsten Annahmezeit ausgeführt.
+    pending_action = db.Column(db.String(20), nullable=True)
 
     matrix_room_id = db.Column(db.String(128), nullable=True)
     matrix_event_id = db.Column(db.String(255), nullable=True)  # Event-ID der Bot-Nachricht (für Reaktionen)
 
     confirmed_at = db.Column(db.DateTime, nullable=True)
+    cancelled_at = db.Column(db.DateTime, nullable=True)
 
     # Optional, nur für Geschäftskunden: Rechnungsanschrift für die E-Rechnung (XRechnung).
     company = db.Column(db.String(200), nullable=True)

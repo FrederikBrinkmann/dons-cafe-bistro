@@ -7,16 +7,17 @@ nur `current_app` für Config/Logging.
 import json
 import logging
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from flask import current_app
 
+from . import archive, einvoice, fmt
 from . import email as email_service
 from . import invoice as invoice_service
 from . import matrix_chat
 from . import menu
-from .slots import SlotError, SlotRules
+from .slots import SlotError, SlotRules, hhmm, to_minutes
 from ..extensions import db
 from ..models import Order
 
@@ -74,8 +75,14 @@ def _priced_items(items) -> list[dict]:
         raise ValidationError("Bitte wähle mindestens ein Produkt aus.")
     # Die Art (Speisen/Getränke) wird mitgespeichert: Sie bestimmt den Steuersatz der
     # Rechnung, auch wenn das Formular später geändert wird.
-    return [{"name": name, "qty": qty, "unit_price": products[name].price, "kind": products[name].kind}
-            for name, qty in quantities.items()]
+    # Ebenso die Rechnungsbezeichnung („Bagel Cheddar“ statt „Cheddar“).
+    items = []
+    for name, qty in quantities.items():
+        item = {"name": name, "qty": qty, "unit_price": products[name].price, "kind": products[name].kind}
+        if products[name].invoice_name:
+            item["invoice_name"] = products[name].invoice_name
+        items.append(item)
+    return items
 
 
 def validate_and_normalize(data: dict) -> dict:
@@ -116,7 +123,7 @@ def validate_and_normalize(data: dict) -> dict:
     total = round(subtotal + delivery_fee, 2)
     try:
         shown_total = float(data["total_estimate"])
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, OverflowError):
         raise ValidationError("Der Gesamtpreis fehlt. Bitte lade die Seite neu.")
     if not abs(shown_total - total) < 0.01:  # auch NaN ablehnen
         raise ValidationError("Die Preise haben sich geändert. Bitte lade die Seite neu.")
@@ -194,8 +201,13 @@ def create_order(data: dict) -> Order:
 
     business_name = _business_name()
     sent = False
+    note = ""
+    if not in_decision_window(local_now()):
+        start, end = decision_window()
+        note = (f"🌙 Eingang außerhalb der Annahmezeit ({hhmm(start)}–{hhmm(end)} Uhr): Deine Reaktion wird "
+                f"vorgemerkt und erst um {hhmm(start)} Uhr ausgeführt und dem Kunden gemailt.")
     try:
-        sent = matrix_chat.send_order_to_chef(order, business_name)
+        sent = matrix_chat.send_order_to_chef(order, business_name, note=note)
         if sent:
             db.session.commit()
     except Exception:
@@ -219,10 +231,133 @@ def create_order(data: dict) -> Order:
 MAIL_FAILED = ("\n⚠️ Die E-Mail an den Kunden konnte NICHT gesendet werden. "
                "Bitte selbst melden: {order.email} {order.phone}")
 
+CONFIRM, REJECT = "bestaetigen", "ablehnen"
+
+
+# --- Annahmezeit -------------------------------------------------------------------
+# Bestellen geht rund um die Uhr. Annahme und Absage gehen nur zwischen
+# ORDER_DECISION_START und ORDER_DECISION_END an den Kunden (Ortszeit Kiel): Reagiert Don
+# außerhalb, wird die Entscheidung vorgemerkt (Order.pending_action) und vom
+# matrix_worker zu Beginn der nächsten Annahmezeit ausgeführt (run_due_decisions).
+
+def decision_window() -> tuple[int, int]:
+    cfg = current_app.config
+    return to_minutes(cfg.get("ORDER_DECISION_START", "08:00")), to_minutes(cfg.get("ORDER_DECISION_END", "18:00"))
+
+
+def in_decision_window(now: datetime) -> bool:
+    start, end = decision_window()
+    return start <= now.hour * 60 + now.minute < end
+
+
+def next_decision_start(now: datetime) -> datetime:
+    start, _ = decision_window()
+    today = datetime(now.year, now.month, now.day) + timedelta(minutes=start)
+    return today if now < today else today + timedelta(days=1)
+
+
+async def decide(order: Order, action: str, matrix_client=None, now: datetime | None = None) -> str:
+    """Dons Entscheidung per Reaktion: in der Annahmezeit sofort ausführen, sonst vormerken.
+    Gibt "erledigt", "vorgemerkt" oder "ignoriert" zurück. Eine spätere andere Reaktion
+    ersetzt eine vorgemerkte Entscheidung."""
+    if order.status != "neu" or action not in (CONFIRM, REJECT):
+        return "ignoriert"
+    now = now or local_now()
+    if in_decision_window(now):
+        await (confirm_order if action == CONFIRM else reject_order)(order, matrix_client=matrix_client)
+        return "erledigt"
+    previous = order.pending_action
+    order.pending_action = action
+    db.session.commit()
+    if previous != action:
+        due = next_decision_start(now)
+        what, other = ("Bestätigung", "❌ (Absage)") if action == CONFIRM else ("Absage", "✅ (Bestätigung)")
+        day = "heute" if due.date() == now.date() else f"am {fmt.date_de(due.date())}"
+        await _matrix_note(order, f"⏰ {what} für Bestellung #{order.id} vorgemerkt: wird {day} um "
+                                  f"{due:%H:%M} Uhr ausgeführt und dem Kunden gemailt. Umentscheiden: mit "
+                                  f"{other} reagieren.", matrix_client)
+    return "vorgemerkt"
+
+
+async def run_due_decisions(matrix_client=None, now: datetime | None = None) -> int:
+    """Führt vorgemerkte Entscheidungen aus, sobald die Annahmezeit begonnen hat."""
+    now = now or local_now()
+    if not in_decision_window(now):
+        return 0
+    done = 0
+    pending = Order.query.filter(Order.status == "neu", Order.pending_action.isnot(None)).order_by(Order.id).all()
+    for order in pending:
+        if order.pending_action == CONFIRM:
+            await confirm_order(order, matrix_client=matrix_client)
+        elif order.pending_action == REJECT:
+            await reject_order(order, matrix_client=matrix_client)
+        else:
+            order.pending_action = None
+            db.session.commit()
+            continue
+        done += 1
+    return done
+
+
+async def _matrix_note(order: Order, text: str, matrix_client=None) -> None:
+    try:
+        await matrix_chat.send_status_update(order, text, client=matrix_client)
+    except Exception:
+        log.exception("Matrix-Update für Bestellung #%s fehlgeschlagen.", order.id)
+
+
+# --- Rechnung ausstellen, ablegen, verschicken ---------------------------------------
+
+class InvoiceWithheld(Exception):
+    """Die Rechnung darf so nicht raus (z. B. ohne Steuernummer); Text für Don."""
+
+
+def _seller() -> einvoice.Seller:
+    return einvoice.seller_settings(current_app.config, current_app.config.get("BUSINESS_INFO", {}))
+
+
+def issue_invoice(order: Order) -> archive.Stored:
+    """Stellt die Rechnung einmalig aus und legt sie ab (§ 14b UStG); danach liefert sie
+    immer die abgelegte Fassung, auch wenn sich Steuersätze oder .env geändert haben.
+    Wirft InvoiceWithheld ohne Steuernummer/USt-IdNr. (§ 14 Abs. 4 Nr. 2 UStG) und
+    archive.ArchiveError, wenn die Ablage scheitert: dann wird nichts verschickt."""
+    number = einvoice.invoice_number(order)
+    stored = archive.load(number)
+    if stored is not None:
+        return stored
+    data = invoice_service.order_data_or_none(order)
+    seller = data.seller if data else _seller()
+    if not seller.has_tax_id():
+        raise InvoiceWithheld("Steuernummer fehlt (SELLER_TAX_NUMBER bzw. SELLER_VAT_ID in .env setzen)")
+    pdf = invoice_service.generate_invoice_pdf(order, data)
+    xml = invoice_service.generate_xrechnung(order, data)
+    return archive.store(number, order.id, "rechnung", pdf, xml, einvoice.snapshot(data) if data else None)
+
+
+def _stored_data(stored: archive.Stored | None) -> einvoice.InvoiceData | None:
+    return einvoice.from_snapshot(stored.invoice) if stored is not None and stored.invoice else None
+
+
+def _invoice_problem_notes(order: Order, exc: Exception) -> str:
+    if isinstance(exc, InvoiceWithheld):
+        return (f"\n⚠️ Rechnung nicht versendet: {exc}. Danach hier „rechnung {order.id}“ schreiben, "
+                "dann geht sie an den Kunden.")
+    return (f"\n⚠️ Rechnung konnte nicht erstellt oder abgelegt werden und wurde NICHT verschickt "
+            f"({exc.__class__.__name__}, Details im Log). Nach der Behebung „rechnung {order.id}“ schreiben.")
+
+
+def _glyph_note(order: Order) -> str:
+    missing = invoice_service.order_unsupported_chars(order)
+    if not missing:
+        return ""
+    return (f"\n⚠️ Die Rechnung kann diese Zeichen aus Name/Anschrift nicht darstellen und zeigt „?“: "
+            f"{missing}. Bitte prüfen und ggf. eine korrigierte Rechnung schreiben.")
+
 
 async def confirm_order(order: Order, matrix_client=None) -> bool:
     """Bestätigt eine Bestellung (idempotent). Gibt False zurück, wenn sie bereits
-    bearbeitet war.
+    bearbeitet war. Stellt die Rechnung aus, legt sie ab und schickt sie mit der
+    Bestätigung an den Kunden (Kopie an INVOICE_COPY_EMAIL).
 
     ASYNC, weil der einzige Aufrufer der matrix_worker.py ist, der bereits in einem
     asyncio-Event-Loop läuft (Reaktion des Chefs auf die Bestellnachricht).
@@ -234,27 +369,35 @@ async def confirm_order(order: Order, matrix_client=None) -> bool:
         return False
     order.status = "bestaetigt"
     order.confirmed_at = datetime.utcnow()
+    order.pending_action = None
     db.session.commit()
 
     business_name = _business_name()
+    stored, notes = None, ""
+    try:
+        stored = issue_invoice(order)
+        notes += _glyph_note(order)
+    except Exception as exc:  # Bestätigung trotzdem verschicken, Rechnung später
+        if not isinstance(exc, InvoiceWithheld):
+            log.exception("Rechnung für Bestellung #%s nicht erstellt.", order.id)
+        notes += _invoice_problem_notes(order, exc)
+
     mailed = False
     try:
-        pdf_bytes = invoice_service.generate_invoice_pdf(order)
-        xml_bytes = invoice_service.generate_xrechnung(order)
-        mailed = email_service.send_customer_confirmation(order, business_name, pdf_bytes, xml_bytes)
+        data = _stored_data(stored) if stored else invoice_service.order_data_or_none(order)
+        mailed = email_service.send_customer_confirmation(
+            order, business_name, stored.pdf if stored else None, stored.xml if stored else None, data=data,
+            bcc=email_service.invoice_copy_recipients())
     except Exception:
-        log.exception("Rechnungsversand für Bestellung #%s fehlgeschlagen.", order.id)
+        log.exception("Bestätigungsmail für Bestellung #%s fehlgeschlagen.", order.id)
 
-    try:
-        await matrix_chat.send_status_update(
-            order,
-            f"✅ Bestellung #{order.id} bestätigt am {datetime.now(LOCAL_TZ).strftime('%d.%m.%Y %H:%M')}."
-            + ("" if mailed else MAIL_FAILED.format(order=order)),
-            client=matrix_client,
-        )
-    except Exception:
-        log.exception("Matrix-Update für Bestellung #%s fehlgeschlagen.", order.id)
-
+    sent = f" Rechnung {stored.number} verschickt." if stored and mailed else ""
+    await _matrix_note(
+        order,
+        f"✅ Bestellung #{order.id} bestätigt am {datetime.now(LOCAL_TZ).strftime('%d.%m.%Y %H:%M')}.{sent}"
+        + ("" if mailed else MAIL_FAILED.format(order=order)) + notes,
+        matrix_client,
+    )
     return True
 
 
@@ -263,6 +406,7 @@ async def reject_order(order: Order, matrix_client=None) -> bool:
     if order.status != "neu":
         return False
     order.status = "abgelehnt"
+    order.pending_action = None
     db.session.commit()
 
     business_name = _business_name()
@@ -272,12 +416,80 @@ async def reject_order(order: Order, matrix_client=None) -> bool:
     except Exception:
         log.exception("Absage-Mail für Bestellung #%s fehlgeschlagen.", order.id)
 
-    try:
-        await matrix_chat.send_status_update(
-            order, f"❌ Bestellung #{order.id} abgelehnt."
-            + ("" if mailed else MAIL_FAILED.format(order=order)), client=matrix_client
-        )
-    except Exception:
-        log.exception("Matrix-Update für Bestellung #%s fehlgeschlagen.", order.id)
+    await _matrix_note(order, f"❌ Bestellung #{order.id} abgelehnt."
+                       + ("" if mailed else MAIL_FAILED.format(order=order)), matrix_client)
+    return True
 
+
+async def send_invoice(order: Order, matrix_client=None) -> bool:
+    """Befehl „rechnung <Nr.>“: Rechnung einer bestätigten Bestellung (erneut) schicken,
+    z. B. nachdem die Steuernummer eingetragen wurde. Verschickt immer die abgelegte Fassung."""
+    if order.status != "bestaetigt":
+        await _matrix_note(order, f"ℹ️ Bestellung #{order.id} ist nicht bestätigt (Status: {order.status}), "
+                                  "keine Rechnung verschickt.", matrix_client)
+        return False
+    try:
+        stored = issue_invoice(order)
+    except Exception as exc:
+        if not isinstance(exc, InvoiceWithheld):
+            log.exception("Rechnung für Bestellung #%s nicht erstellt.", order.id)
+        await _matrix_note(order, _invoice_problem_notes(order, exc).strip(), matrix_client)
+        return False
+    mailed = False
+    try:
+        mailed = email_service.send_customer_invoice(order, _business_name(), stored.pdf, stored.xml,
+                                                     data=_stored_data(stored),
+                                                     bcc=email_service.invoice_copy_recipients())
+    except Exception:
+        log.exception("Rechnungsmail für Bestellung #%s fehlgeschlagen.", order.id)
+    await _matrix_note(order, (f"🧾 Rechnung {stored.number} an {order.email} geschickt." if mailed
+                               else MAIL_FAILED.format(order=order).strip()) + _glyph_note(order), matrix_client)
+    return mailed
+
+
+async def cancel_order(order: Order, matrix_client=None) -> bool:
+    """Befehl „storno <Nr.>“: bestätigte Bestellung stornieren (AGB § 6). War schon eine
+    Rechnung ausgestellt, entsteht aus der abgelegten Rechnung eine Stornorechnung
+    (eigene Nummer ST-…, Verweis auf die Originalrechnung, § 14c UStG), die abgelegt und
+    dem Kunden geschickt wird."""
+    if order.status != "bestaetigt":
+        await _matrix_note(order, f"ℹ️ Bestellung #{order.id} ist nicht bestätigt (Status: {order.status}), "
+                                  "nichts storniert.", matrix_client)
+        return False
+    original = storno = None
+    problem = ""
+    try:
+        original = archive.load(einvoice.invoice_number(order))
+        if original is not None:
+            number = einvoice.storno_number(order)
+            storno = archive.load(number)
+            if storno is None:
+                if not original.invoice:
+                    raise InvoiceWithheld(f"zu {original.number} gibt es keine Rechnungsdaten")
+                data = einvoice.storno_data(einvoice.from_snapshot(original.invoice), number,
+                                            local_now().date())
+                pdf = invoice_service.generate_invoice_pdf(order, data)
+                xml = invoice_service.generate_xrechnung(order, data) if original.xml else None
+                storno = archive.store(number, order.id, "storno", pdf, xml, einvoice.snapshot(data))
+    except Exception as exc:
+        log.exception("Stornorechnung für Bestellung #%s nicht erstellt.", order.id)
+        problem = f"Stornorechnung konnte nicht erstellt werden ({exc}). Bestellung bleibt bestätigt."
+    if problem:
+        await _matrix_note(order, f"⚠️ {problem}", matrix_client)
+        return False
+
+    order.status = "storniert"
+    order.cancelled_at = datetime.utcnow()
+    db.session.commit()
+    mailed = False
+    try:
+        mailed = email_service.send_customer_cancellation(
+            order, _business_name(), storno.pdf if storno else None, storno.xml if storno else None,
+            original_number=original.number if original else "", bcc=email_service.invoice_copy_recipients())
+    except Exception:
+        log.exception("Storno-Mail für Bestellung #%s fehlgeschlagen.", order.id)
+    what = (f"Stornorechnung {storno.number} zu {original.number} ausgestellt." if storno
+            else "Es war noch keine Rechnung verschickt.")
+    await _matrix_note(order, f"🚫 Bestellung #{order.id} storniert. {what}"
+                       + ("" if mailed else MAIL_FAILED.format(order=order)), matrix_client)
     return True

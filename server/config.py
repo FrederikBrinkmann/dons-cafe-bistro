@@ -39,6 +39,11 @@ class Config:
     SMTP_FROM = os.getenv("SMTP_FROM", "noreply@dons-cafe-bistro.de")
 
     STORE_NOTIFICATION_EMAIL = os.getenv("STORE_NOTIFICATION_EMAIL", "")
+    # Kopie (Bcc) jeder verschickten Rechnung und Stornorechnung für die Buchhaltung;
+    # ohne Angabe STORE_NOTIFICATION_EMAIL.
+    INVOICE_COPY_EMAIL = os.getenv("INVOICE_COPY_EMAIL", "")
+    # Ablage aller ausgestellten Rechnungen (PDF, XML, Daten); im Docker-Volume, mit sichern.
+    INVOICE_ARCHIVE_DIR = os.getenv("INVOICE_ARCHIVE_DIR", str(SERVER_DIR / "instance" / "invoices"))
 
     MIN_ORDER_AMOUNT = float(os.getenv("MIN_ORDER_AMOUNT", "50"))
     DELIVERY_FEE = float(os.getenv("DELIVERY_FEE", "50"))
@@ -48,14 +53,17 @@ class Config:
 
     # Bestelltermine (services/slots.py). Bestellen geht rund um die Uhr; wählbar sind die
     # Uhrzeiten START bis END (einschließlich) im Raster STEP_MIN. Ohne Angabe der ganze Tag.
+    # Ohne Uhrzeit zählt für die Vorlaufzeit die erste Uhrzeit des Tages: Ist sie am ersten
+    # Tag schon zu früh, muss eine Uhrzeit gewählt werden.
     ORDER_SLOT_START = os.getenv("ORDER_SLOT_START", "00:00")
     ORDER_SLOT_END = os.getenv("ORDER_SLOT_END", "23:45")
     ORDER_SLOT_STEP_MIN = int(os.getenv("ORDER_SLOT_STEP_MIN", "15"))
     ORDER_TIME_REQUIRED = _bool("ORDER_TIME_REQUIRED", "false")
-    ORDER_DAYS_SHOWN = int(os.getenv("ORDER_DAYS_SHOWN", "60"))  # Tage in der Auswahlleiste
+    ORDER_DAYS_SHOWN = int(os.getenv("ORDER_DAYS_SHOWN", "21"))  # Tage in der Leiste, später per Kalender
     ORDER_MAX_DAYS_AHEAD = int(os.getenv("ORDER_MAX_DAYS_AHEAD", "365"))
-    # Zeitraum, in dem Don Bestellungen annimmt oder ablehnt; erscheint im Formular und in
-    # der Eingangsbestätigung. Technisch gesperrt wird außerhalb davon nichts.
+    # Zeitraum, in dem Don Bestellungen annimmt oder ablehnt (Ortszeit Kiel). Bestellen geht
+    # rund um die Uhr; reagiert Don außerhalb davon mit ✅/❌, wird die Entscheidung vorgemerkt
+    # und erst bei Beginn des nächsten Zeitraums ausgeführt und dem Kunden gemailt.
     ORDER_DECISION_START = os.getenv("ORDER_DECISION_START", "08:00")
     ORDER_DECISION_END = os.getenv("ORDER_DECISION_END", "18:00")
 
@@ -70,6 +78,9 @@ class Config:
     SELLER_IBAN = os.getenv("SELLER_IBAN", "")
     SELLER_BIC = os.getenv("SELLER_BIC", "")
     SELLER_BANK = os.getenv("SELLER_BANK", "")
+    # Name, unter dem das Konto bei der Bank geführt wird (Empfängerüberprüfung bei
+    # Überweisungen); ohne Angabe der Rechnungsname (SELLER_LEGAL_NAME bzw. business.yaml).
+    SELLER_ACCOUNT_HOLDER = os.getenv("SELLER_ACCOUNT_HOLDER", "")
     SELLER_PHONE = os.getenv("SELLER_PHONE", "")
     # Absender- und Kontaktadresse in der Rechnung; ohne Angabe die Versandadresse SMTP_FROM.
     SELLER_EMAIL = os.getenv("SELLER_EMAIL", "")

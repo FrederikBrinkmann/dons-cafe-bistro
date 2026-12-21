@@ -5,15 +5,16 @@ Eine Stelle rechnet Netto, Umsatzsteuer und Brutto je Steuersatz aus; die PDF-Re
 Flask-Request-Abhängigkeit: Einstellungen kommen über `seller_settings()` aus der
 App-Konfiguration, damit auch matrix_worker.py die Rechnung erzeugen kann.
 
-Grenzen (bewusst): nur Euro, nur Steuerkategorie S (7 %/19 %), keine Rabatte,
-keine Gutschriften. Die steuerliche Zuordnung (Satz je Art „speisen“/„getraenke“,
+Grenzen (bewusst): nur Euro, nur Steuerkategorie S (7 %/19 %), keine Rabatte.
+Eine Stornorechnung (TypeCode 381, Verweis auf die Originalrechnung) entsteht nur aus
+der archivierten Originalrechnung (`storno_data`), nie neu aus der Bestellung. Die steuerliche Zuordnung (Satz je Art „speisen“/„getraenke“,
 Ausnahmen je Produkt, Lieferpauschale) steht in data/business.yaml.
 """
 from __future__ import annotations
 
 import re
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
@@ -75,6 +76,17 @@ class Seller:
     bic: str = ""
     bank: str = ""
     payment_days: int = 14
+    account_holder: str = ""  # Name, unter dem das Konto bei der Bank geführt wird
+
+    @property
+    def payee_name(self) -> str:
+        """Kontoinhaber für Überweisungen; muss zur Bank passen (Empfängerüberprüfung)."""
+        return self.account_holder or self.name
+
+    def has_tax_id(self) -> bool:
+        """§ 14 Abs. 4 Nr. 2 UStG: Steuernummer oder USt-IdNr. auf jeder Rechnung."""
+        return bool((self.vat_id and VAT_ID.fullmatch(self.vat_id))
+                    or (self.tax_number and TAX_NUMBER.fullmatch(self.tax_number)))
 
     def problems(self) -> list[str]:
         """Was für eine XRechnung fehlt oder offensichtlich falsch ist."""
@@ -89,8 +101,7 @@ class Seller:
             found.append("SELLER_VAT_ID ist keine deutsche USt-IdNr. (DE + 9 Ziffern)")
         if self.tax_number and not TAX_NUMBER.fullmatch(self.tax_number):
             found.append("SELLER_TAX_NUMBER ist keine Steuernummer (10 bis 13 Ziffern)")
-        if not (self.vat_id and VAT_ID.fullmatch(self.vat_id)) and not (
-                self.tax_number and TAX_NUMBER.fullmatch(self.tax_number)):
+        if not self.has_tax_id():
             found.append("Verkäufer: USt-IdNr. (SELLER_VAT_ID) oder Steuernummer (SELLER_TAX_NUMBER) fehlt")
         if self.iban and not _iban_ok(self.iban):
             found.append("SELLER_IBAN ist ungültig")
@@ -131,6 +142,13 @@ class InvoiceData:
     bases: dict = field(default_factory=dict)   # Satz -> Netto
     taxes: dict = field(default_factory=dict)   # Satz -> USt.
     bank_transfer: bool = False
+    type_code: str = "380"                      # 380 Rechnung, 381 Stornorechnung
+    original_number: str = ""                   # nur Storno: storniert diese Rechnung
+    original_date: date | None = None
+
+    @property
+    def is_storno(self) -> bool:
+        return self.type_code == "381"
 
     @property
     def net_total(self) -> Decimal:
@@ -150,6 +168,9 @@ class InvoiceData:
 
     @property
     def payment_terms(self) -> str:
+        if self.is_storno:
+            return (f"Storno der Rechnung {self.original_number}. Bereits gezahlte Beträge werden "
+                    "erstattet.")
         if self.bank_transfer:
             return f"Zahlbar innerhalb von {self.seller.payment_days} Tagen nach Rechnungserhalt ohne Abzug."
         return "Zahlung erfolgt bei Abholung bzw. Lieferung."
@@ -267,6 +288,7 @@ def seller_settings(config: dict, business: dict) -> Seller:
         bic=(config.get("SELLER_BIC") or "").replace(" ", "").upper(),
         bank=str(config.get("SELLER_BANK") or ""),
         payment_days=int(inv.get("payment_days") or 14),
+        account_holder=" ".join(str(config.get("SELLER_ACCOUNT_HOLDER") or inv.get("account_holder") or "").split()),
     )
 
 
@@ -289,9 +311,11 @@ def invoice_number(order) -> str:
     return f"RE-{order.id:05d}"
 
 
-def order_invoice_data(order, config: dict, business: dict, kinds: dict | None = None) -> InvoiceData:
-    """kinds: Name -> Art aus dem aktuellen Bestellformular, für ältere Bestellungen,
-    in denen die Art noch nicht gespeichert ist."""
+def order_invoice_data(order, config: dict, business: dict, kinds: dict | None = None,
+                       invoice_names: dict | None = None) -> InvoiceData:
+    """kinds/invoice_names: Name -> Art bzw. Rechnungsbezeichnung aus dem aktuellen
+    Bestellformular, für ältere Bestellungen, in denen sie noch nicht gespeichert sind.
+    Der Steuersatz richtet sich nach dem Bestellnamen (Ausnahmen in business.yaml)."""
     inv = business.get("invoice") or {}
     vat_rates = inv.get("vat_rates") or {}
     prices_include_vat = bool(inv.get("prices_include_vat", True))
@@ -300,7 +324,8 @@ def order_invoice_data(order, config: dict, business: dict, kinds: dict | None =
         if item.get("unit_price") is None:
             raise InvoiceDataError(f"Position „{item['name']}“ hat noch keinen Preis (auf Anfrage).")
         kind = item.get("kind") or (kinds or {}).get(item["name"])
-        raw.append((item["name"], int(item["qty"]), item["unit_price"], rate_for(item["name"], vat_rates, kind)))
+        billed = item.get("invoice_name") or (invoice_names or {}).get(item["name"]) or item["name"]
+        raw.append((billed, int(item["qty"]), item["unit_price"], rate_for(item["name"], vat_rates, kind)))
     if order.delivery_fee:
         goods = [(money(unit) * qty, rate) for _, qty, unit, rate in raw]
         raw.extend(delivery_lines(order.delivery_fee, goods, vat_rates.get("delivery", "7")))
@@ -316,6 +341,59 @@ def order_invoice_data(order, config: dict, business: dict, kinds: dict | None =
     )
 
 
+def storno_number(order) -> str:
+    return f"ST-{order.id:05d}"
+
+
+def storno_data(original: InvoiceData, number: str, issue_date: date) -> InvoiceData:
+    """Stornorechnung zur archivierten Originalrechnung: dieselben Positionen, Sätze und
+    Beträge, Verkäufer- und Käuferangaben wie damals; nur Nummer, Datum und Art neu.
+    Die Beträge bleiben positiv (TypeCode 381); die PDF zeigt sie mit Minuszeichen."""
+    return InvoiceData(
+        number=number, issue_date=issue_date, delivery_date=original.delivery_date,
+        seller=original.seller, buyer=original.buyer, lines=original.lines,
+        prices_include_vat=original.prices_include_vat, bases=dict(original.bases), taxes=dict(original.taxes),
+        bank_transfer=False, type_code="381", original_number=original.number,
+        original_date=original.issue_date,
+    )
+
+
+# --- Archiv-Abbild ----------------------------------------------------------------
+# Die Rechnung wird beim Ausstellen eingefroren (services/archive.py): Beträge, Sätze,
+# Verkäufer- und Bankdaten so, wie sie auf der verschickten Rechnung stehen.
+
+def snapshot(data: InvoiceData) -> dict:
+    def plain(value):
+        if isinstance(value, dict):
+            return {str(key): plain(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [plain(item) for item in value]
+        if isinstance(value, (Decimal, date)):
+            return str(value)
+        return value
+    return plain(asdict(data))
+
+
+def from_snapshot(values: dict) -> InvoiceData:
+    def build(cls, raw):
+        known = {f.name for f in fields(cls)}
+        return cls(**{key: value for key, value in raw.items() if key in known})
+    lines = [Line(**{**line, "rate": Decimal(line["rate"]), "net_unit": Decimal(line["net_unit"]),
+                     "net": Decimal(line["net"]), "gross": Decimal(line["gross"])}) for line in values["lines"]]
+    original_date = values.get("original_date")
+    return InvoiceData(
+        number=values["number"], issue_date=date.fromisoformat(values["issue_date"]),
+        delivery_date=date.fromisoformat(values["delivery_date"]), seller=build(Seller, values["seller"]),
+        buyer=build(Buyer, values["buyer"]) if values.get("buyer") else None, lines=lines,
+        prices_include_vat=values["prices_include_vat"],
+        bases={Decimal(k): Decimal(v) for k, v in values["bases"].items()},
+        taxes={Decimal(k): Decimal(v) for k, v in values["taxes"].items()},
+        bank_transfer=values.get("bank_transfer", False), type_code=values.get("type_code", "380"),
+        original_number=values.get("original_number", ""),
+        original_date=date.fromisoformat(original_date) if original_date else None,
+    )
+
+
 def xrechnung_problems(data: InvoiceData) -> list[str]:
     found = list(data.seller.problems())
     if data.buyer is None:
@@ -325,8 +403,10 @@ def xrechnung_problems(data: InvoiceData) -> list[str]:
             found.append("Käufer: E-Mail ungültig")
         if data.buyer.country == "DE" and not POSTCODE_DE.fullmatch(data.buyer.postcode):
             found.append("Käufer: PLZ muss fünfstellig sein")
-    if not data.seller.iban:
+    if not data.seller.iban and not data.is_storno:
         found.append("SELLER_IBAN fehlt (Zahlung per Überweisung)")
+    if data.is_storno and not data.original_number:
+        found.append("Storno ohne Originalrechnung")
     return found
 
 
@@ -373,10 +453,13 @@ def xrechnung_xml(data: InvoiceData) -> bytes:
 
     doc = _el(root, "rsm:ExchangedDocument")
     _el(doc, "ram:ID", data.number)
-    _el(doc, "ram:TypeCode", "380")
+    _el(doc, "ram:TypeCode", data.type_code)
     _date(doc, "ram:IssueDateTime", data.issue_date)
     if seller.owner:
         _el(_el(doc, "ram:IncludedNote"), "ram:Content", f"Inhaber: {seller.owner}")
+    if data.is_storno:
+        when = f" vom {data.original_date:%d.%m.%Y}" if data.original_date else ""
+        _el(_el(doc, "ram:IncludedNote"), "ram:Content", f"Stornorechnung zu Rechnung {data.original_number}{when}")
 
     transaction = _el(root, "rsm:SupplyChainTradeTransaction")
     for index, line in enumerate(data.lines, 1):
@@ -424,11 +507,15 @@ def xrechnung_xml(data: InvoiceData) -> bytes:
     settlement = _el(transaction, "ram:ApplicableHeaderTradeSettlement")
     _el(settlement, "ram:InvoiceCurrencyCode", "EUR")
     means = _el(settlement, "ram:SpecifiedTradeSettlementPaymentMeans")
-    _el(means, "ram:TypeCode", "58")
-    account = _el(means, "ram:PayeePartyCreditorFinancialAccount")
-    _el(account, "ram:IBANID", seller.iban)
-    if seller.bic:
-        _el(_el(means, "ram:PayeeSpecifiedCreditorFinancialInstitution"), "ram:BICID", seller.bic)
+    if data.is_storno:
+        _el(means, "ram:TypeCode", "1")  # nicht festgelegt: Erstattung nur, falls schon gezahlt
+    else:
+        _el(means, "ram:TypeCode", "58")
+        account = _el(means, "ram:PayeePartyCreditorFinancialAccount")
+        _el(account, "ram:IBANID", seller.iban)
+        _el(account, "ram:AccountName", seller.payee_name)
+        if seller.bic:
+            _el(_el(means, "ram:PayeeSpecifiedCreditorFinancialInstitution"), "ram:BICID", seller.bic)
     for rate in sorted(data.bases):
         tax = _el(settlement, "ram:ApplicableTradeTax")
         _el(tax, "ram:CalculatedAmount", f"{data.taxes[rate]:.2f}")
@@ -438,11 +525,18 @@ def xrechnung_xml(data: InvoiceData) -> bytes:
         _el(tax, "ram:RateApplicablePercent", _rate_text(rate))
     terms = _el(settlement, "ram:SpecifiedTradePaymentTerms")
     _el(terms, "ram:Description", data.payment_terms)
-    _date(terms, "ram:DueDateDateTime", data.due_date)
+    if not data.is_storno:
+        _date(terms, "ram:DueDateDateTime", data.due_date)
     summary = _el(settlement, "ram:SpecifiedTradeSettlementHeaderMonetarySummation")
     _el(summary, "ram:LineTotalAmount", f"{data.net_total:.2f}")
     _el(summary, "ram:TaxBasisTotalAmount", f"{data.net_total:.2f}")
     _el(summary, "ram:TaxTotalAmount", f"{data.tax_total:.2f}", currencyID="EUR")
     _el(summary, "ram:GrandTotalAmount", f"{data.gross_total:.2f}")
     _el(summary, "ram:DuePayableAmount", f"{data.gross_total:.2f}")
+    if data.is_storno:
+        reference = _el(settlement, "ram:InvoiceReferencedDocument")  # BT-25/BT-26
+        _el(reference, "ram:IssuerAssignedID", data.original_number)
+        if data.original_date:
+            issued = _el(reference, "ram:FormattedIssueDateTime")
+            _el(issued, "qdt:DateTimeString", data.original_date.strftime("%Y%m%d"), format="102")
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)

@@ -1,4 +1,5 @@
 """Kopfzeilen und Inhalt der Kundenmails (Zustellbarkeit)."""
+from datetime import date
 from email import message_from_string, policy
 from types import SimpleNamespace
 
@@ -74,3 +75,44 @@ def test_sender_name_defaults_to_business(sent, monkeypatch):
     mail.send_customer_rejection(ORDER, "Don's Café & Bistro")
     msg = message_from_string(sent[0][2], policy=policy.default)
     assert msg["From"].addresses[0].display_name == "Don's Café & Bistro"
+
+
+LONG = SimpleNamespace(id=1234, customer_name="Anna", email="events@example.test", phone="", method="Lieferung",
+                       pickup_date="2027-02-03", pickup_time="09:30", total_estimate=2523.5, delivery_fee=50.0,
+                       address="Sophienblatt 20, 24114 Kiel", message="",
+                       items=lambda: [{"name": "Cheddar", "qty": 200, "unit_price": 8.0},
+                                      {"name": "Fritz-Kola", "qty": 247, "unit_price": 3.5}])
+
+
+def _body(text):
+    return message_from_string(text, policy=policy.default).get_body(("plain",)).get_content()
+
+
+def test_mails_use_german_amounts_and_dates(sent):
+    mail.send_customer_confirmation(LONG, "Don's Café & Bistro", b"%PDF-1.4")
+    mail.send_customer_receipt(LONG, "Don's Café & Bistro")
+    mail.current_app.config["STORE_NOTIFICATION_EMAIL"] = "laden@example.test"
+    mail.send_store_notification_fallback(LONG, "Don's Café & Bistro")
+    for _, _, text in sent:
+        body = _body(text)
+        assert "2.523,50 €" in body and "03.02.2027" in body, body
+        assert "2523.50" not in body and "2027-02-03" not in body
+    assert "Lieferung am 03.02.2027 um 09:30 Uhr" in _body(sent[0][2])
+    assert "- 200x Cheddar: 1.600,00 €" in _body(sent[1][2])
+
+
+def test_invoice_copy_is_bcc_only(sent):
+    mail.send_customer_confirmation(ORDER, "Don's Café & Bistro", b"%PDF-1.4", bcc=["buchhaltung@example.test"])
+    _, recipients, text = sent[0]
+    assert recipients == ["kunde@example.test", "buchhaltung@example.test"]
+    msg = message_from_string(text, policy=policy.default)
+    assert msg["To"] == "kunde@example.test" and msg["Bcc"] is None and "buchhaltung" not in text
+
+
+def test_payment_sentence_follows_the_invoice_data(sent):
+    transfer = SimpleNamespace(bank_transfer=True, gross_total=56, due_date=date(2027, 1, 4), number="RE-00007")
+    mail.send_customer_confirmation(ORDER, "Don's Café & Bistro", b"%PDF-1.4", None, data=transfer)
+    mail.send_customer_confirmation(ORDER, "Don's Café & Bistro", b"%PDF-1.4", None,
+                                    data=SimpleNamespace(bank_transfer=False, gross_total=56))
+    assert "Bitte überweise 56,00 € bis zum 04.01.2027" in _body(sent[0][2])
+    assert "Bezahlt wird bei der Abholung." in _body(sent[1][2]) and "überweise" not in _body(sent[1][2])

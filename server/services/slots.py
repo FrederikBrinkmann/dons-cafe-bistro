@@ -52,7 +52,7 @@ class SlotRules:
         rules = cls(start=start, end=end, step=step,
                     lead_hours=int(config.get("LEAD_TIME_HOURS", 48)),
                     time_required=bool(config.get("ORDER_TIME_REQUIRED", False)),
-                    days_shown=int(config.get("ORDER_DAYS_SHOWN", 60)),
+                    days_shown=int(config.get("ORDER_DAYS_SHOWN", 21)),
                     max_days=int(config.get("ORDER_MAX_DAYS_AHEAD", 365)))
         if rules.lead_hours < 0 or rules.days_shown < 1 or rules.max_days < rules.days_shown:
             raise ValueError("LEAD_TIME_HOURS/ORDER_DAYS_SHOWN/ORDER_MAX_DAYS_AHEAD passen nicht zusammen.")
@@ -81,8 +81,8 @@ class SlotRules:
 
     def check(self, pickup_date: str, pickup_time: str, now: datetime) -> datetime:
         """Prüft Wunschtermin und gibt den Zeitpunkt zurück, der für die Vorlaufzeit zählt.
-        Ohne Uhrzeit zählt die letzte Uhrzeit des Tages: so bleibt der erste Tag buchbar,
-        solange dort noch eine Uhrzeit frei ist."""
+        Ohne Uhrzeit zählt die erste Uhrzeit des Tages: Der Kunde könnte ab dann kommen.
+        Ist sie am ersten Tag schon zu früh, muss er eine der freien Uhrzeiten wählen."""
         if not pickup_date:
             raise SlotError("Bitte wähle ein Wunschdatum.")
         try:
@@ -99,8 +99,11 @@ class SlotRules:
                     f"im {self.step}-Minuten-Takt.")
         elif self.time_required:
             raise SlotError("Bitte wähle eine Uhrzeit.")
-        when = _at(day, pickup_time or hhmm(self.last()))
+        when = _at(day, pickup_time or hhmm(self.start))
         if when < now + timedelta(hours=self.lead_hours):
+            free = [] if pickup_time else self.times_for(day, now)
+            if free:
+                raise SlotError(f"Bitte wähle eine Uhrzeit: An diesem Tag geht es frühestens um {free[0]} Uhr.")
             raise SlotError(f"Bitte mindestens {self.lead_hours} Stunden im Voraus bestellen.")
         if (day - now.date()).days > self.max_days:
             raise SlotError(f"Bestellungen sind höchstens {self.max_days} Tage im Voraus möglich. "

@@ -12,3 +12,11 @@ Werden von `server/services/invoice.py` eingebettet. Nicht öffentlich ausgelief
   zusammengeführt (`fontTools.merge`). Lizenz: SIL Open Font License 1.1 (`Mulish-OFL.txt`),
   ohne reservierten Schriftnamen; Einbetten in PDFs ist erlaubt. reportlab bettet nur die
   benutzten Zeichen ein.
+- `NotoSans-Regular.ttf`, `NotoSans-Bold.ttf`: Ersatzschrift für Namen und Anschriften in
+  Schriften, die Mulish nicht enthält (Griechisch, Kyrillisch, Vietnamesisch u. a.). Teilmenge
+  von Noto Sans 2.x (Latin, Griechisch, Kyrillisch), mit `fontTools.subset` ohne Hinting und
+  ohne GSUB/GPOS erzeugt. Lizenz: SIL Open Font License 1.1 (`NotoSans-OFL.txt`).
+  Chinesische, japanische und koreanische Zeichen setzt die Rechnung mit den
+  Standard-Asienschriften von reportlab (STSong-Light, HYSMyeongJo-Medium, nicht eingebettet).
+  Zeichen ohne Schrift (z. B. Emoji, Arabisch, Hebräisch) erscheinen als „?“; Don bekommt dann
+  in Matrix einen Hinweis.

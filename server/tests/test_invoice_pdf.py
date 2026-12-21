@@ -91,7 +91,22 @@ def test_order_stores_kind_and_old_orders_use_the_form(app):
         old = stored_order([{"name": "Cheddar", "qty": 7, "unit_price": 8.0},
                             {"name": "Fritz-Kola", "qty": 11, "unit_price": 3.5}])
         rates = {line.name: line.rate for line in invoice.invoice_data(old).lines}
-        assert rates == {"Cheddar": D(7), "Fritz-Kola": D(19)}
+        assert rates == {"Bagel Cheddar": D(7), "Fritz-Kola": D(19)}
+
+
+def test_invoice_names_say_what_was_supplied(app):
+    """§ 14 Abs. 4 Nr. 5 UStG: „Bagel Cheddar“ statt nur „Cheddar“; Bestellname bleibt."""
+    with app.app_context():
+        products = menu.catalog()
+        assert products["Avocado (vegetarisch)"].billed_name == "Bagel Avocado (vegetarisch)"
+        assert products["Eggdrop Sandwich"].billed_name == "Eggdrop Sandwich"
+        assert products["Zimtschnecke Lotus"].billed_name == "Zimtschnecke Lotus"
+        assert products["Fritz-Kola"].billed_name == "Fritz-Kola"
+        order = posted_order(app, **BILLING)
+        assert order.items()[0] == {"name": "Cheddar", "qty": 7, "unit_price": 8.0, "kind": "speisen",
+                                    "invoice_name": "Bagel Cheddar"}
+        assert "<ram:Name>Bagel Cheddar</ram:Name>" in invoice.generate_xrechnung(order).decode()
+        assert "1 7 Bagel Cheddar 7 %" in " ".join(pages(invoice.generate_invoice_pdf(order)))
 
 
 @pytest.mark.parametrize("setting, goods, expected", [
@@ -117,7 +132,7 @@ def test_pdf_and_xrechnung_show_the_same_rates_and_totals(app):
         data = invoice.invoice_data(order)
         # 7 × 8,00 € Cheddar (7 %), 11 × 3,50 € Fritz-Kola (19 %), Lieferpauschale anteilig
         assert [(line.name, line.rate, line.gross) for line in data.lines] == [
-            ("Cheddar", D(7), D("56.00")), ("Fritz-Kola", D(19), D("38.50")),
+            ("Bagel Cheddar", D(7), D("56.00")), ("Fritz-Kola", D(19), D("38.50")),
             ("Lieferpauschale (Anteil 7 %)", D(7), D("29.63")), ("Lieferpauschale (Anteil 19 %)", D(19), D("20.37"))]
         assert data.bases == {D(7): D("80.03"), D(19): D("49.47")}
         assert data.taxes == {D(7): D("5.60"), D(19): D("9.40")}
@@ -151,12 +166,13 @@ def test_business_invoice_has_all_mandatory_fields(app):
         "USt-IdNr. DE123456789",                                                            # Nr. 2
         "Rechnungsdatum 21.12.2026",                                                        # Nr. 3
         f"Rechnungsnr. {number}", f"Rechnung {number}",                                     # Nr. 4
-        "1 7 Cheddar 7 % 8,00 € 56,00 €", "2 11 Fritz-Kola 19 % 3,50 € 38,50 €",            # Nr. 5
+        "1 7 Bagel Cheddar 7 % 8,00 € 56,00 €", "2 11 Fritz-Kola 19 % 3,50 € 38,50 €",      # Nr. 5
         f"Leistungsdatum {when}, 10:00 Uhr", "Leistung Abholung",                           # Nr. 6
         "USt. 7 % 52,34 € 3,66 € 56,00 €", "USt. 19 % 32,35 € 6,15 € 38,50 €",              # Nr. 7 und 8
         "Rechnungsbetrag 94,50 €", "Ihre Referenz PO-17",
         "Bitte überweisen Sie 94,50 € ohne Abzug bis zum 04.01.2027",
-        "IBAN DE89 3704 0044 0532 0130 00", "BIC COBADEFFXXX", f"Verwendungszweck: {number}",
+        "Kontoinhaber Dons Cafe Bistro", "IBAN DE89 3704 0044 0532 0130 00", "BIC COBADEFFXXX",
+        f"Verwendungszweck: {number}", "Dons Cafe Bistro · Inh. Morad Bdeiwi",
         "donscafebistro.de/agb", "Seite 1 von 1",
     ]:
         assert expected in text, expected
@@ -217,7 +233,7 @@ def test_long_order_continues_on_next_page(app):
     assert "Rechnungsbetrag" not in texts[0] and f"Rechnungsbetrag {total}" in texts[1]
     joined = " ".join(texts)
     for index, product in enumerate(products, 1):
-        assert f"{index} 12 {product.name} " in joined
+        assert f"{index} 12 {product.billed_name} " in joined
 
 
 def test_invoice_date_is_the_local_date():
@@ -234,3 +250,57 @@ def test_german_number_formats():
     assert invoice._iban("DE89370400440532013000") == "DE89 3704 0044 0532 0130 00"
     assert invoice._address_lines("Holtenauer Str. 12, 24105 Kiel") == ["Holtenauer Str. 12", "24105 Kiel"]
     assert invoice._address_lines("Kiel, Bahnhof") == ["Kiel, Bahnhof"]
+
+
+# --- Schriften und Fußzeile ---------------------------------------------------------
+
+def test_names_in_other_scripts_are_printed(app):
+    """Kyrillisch und Griechisch mit der Ersatzschrift; nichts verschwindet still."""
+    with app.app_context():
+        order = posted_order(app, customer_name="Иван Петренко", company="Ωμέγα Τρόφιμα GmbH",
+                             billing_street="Łąkowa 5", billing_postcode="24103", billing_city="Kiel")
+        text = " ".join(pages(invoice.generate_invoice_pdf(order)))
+        assert invoice.order_unsupported_chars(order) == ""
+    assert "Ωμέγα Τρόφιμα GmbH" in text and "z. Hd. Иван Петренко" in text and "Łąkowa 5" in text
+
+
+def test_characters_without_font_are_marked_and_reported(app):
+    with app.app_context():
+        order = posted_order(app, customer_name="Łukasz 😀 王 محمد")
+        text = " ".join(pages(invoice.generate_invoice_pdf(order)))
+        missing = invoice.order_unsupported_chars(order)
+    assert "😀" in missing and "م" in missing and "王" not in missing and "Ł" not in missing
+    assert "Łukasz ?" in text
+
+
+def _footer_spans(pdf: bytes):
+    spans = []
+
+    def visit(text, cm, tm, font, size):
+        if text.strip() and font is not None:
+            x, y = tm[4] * cm[0] + cm[4], tm[5] * cm[3] + cm[5]
+            name = str(font["/BaseFont"]).split("+")[-1].replace("-Regular", "")
+            spans.append((text, x, y, name, size * tm[0] * cm[0]))
+
+    PdfReader(io.BytesIO(pdf)).pages[0].extract_text(visitor_text=visit)
+    return [span for span in spans if span[2] < invoice.FOOTER_RULE]
+
+
+def test_long_footer_values_stay_inside_their_columns(app):
+    bank = "Förde Sparkasse Kiel-Eckernförde Hauptgeschäftsstelle Filiale Dreiecksplatz"
+    app.config.update(SELLER_BANK=bank, SELLER_EMAIL="rechnungen-und-buchhaltung@donscafebistro.de")
+    with app.app_context():
+        pdf = invoice.generate_invoice_pdf(posted_order(app, **BILLING))
+    spans = _footer_spans(pdf)
+    assert spans
+    right_edge = invoice.PAGE_W - invoice.RIGHT
+    columns = [(invoice.LEFT + offset, invoice.LEFT + offset + width) for offset, width in invoice.FOOTER_COLUMNS]
+    for text, x, y, font, size in spans:
+        if text.startswith("Seite "):
+            continue
+        width = invoice.stringWidth(text.rstrip(), font, size)
+        start, end = next((a, b) for a, b in columns if a - 0.5 <= x < b)
+        assert x + width <= min(end, right_edge) + 0.5, (text, x + width, end)
+    joined = " ".join(span[0] for span in spans)
+    assert "Förde Sparkasse" in joined and "IBAN DE89 3704 0044 0532 0130 00" in joined
+    assert "BIC COBADEFFXXX" in joined and "…" in joined  # Bankname gekürzt, IBAN/BIC vollständig

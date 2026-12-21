@@ -15,6 +15,8 @@ import logging
 from flask import current_app
 from nio import AsyncClient, LoginError, RoomSendError
 
+from . import fmt
+
 log = logging.getLogger(__name__)
 
 
@@ -34,6 +36,18 @@ def is_configured() -> bool:
 
 def chef_user_id() -> str:
     return _cfg().get("MATRIX_CHEF_USER_ID", "")
+
+
+def room_id() -> str:
+    return _cfg().get("MATRIX_ROOM_ID", "")
+
+
+async def send_room_text(client: AsyncClient, text: str) -> None:
+    """Kurze Antwort in den Bestellraum (z. B. auf einen Textbefehl)."""
+    try:
+        await _room_send_text(client, room_id(), text)
+    except Exception:
+        log.exception("Matrix-Nachricht fehlgeschlagen.")
 
 
 async def build_client(device_id: str | None = None) -> AsyncClient:
@@ -90,14 +104,14 @@ async def _room_send_text(client: AsyncClient, room_id: str, text: str) -> str |
     return response.event_id
 
 
-def _format_order_message(order, business_name: str) -> str:
+def _format_order_message(order, business_name: str, note: str = "") -> str:
     items = order.items()
     lines = [f"🆕 Neue Bestellung #{order.id} — {business_name}", ""]
     lines.append(f"👤 {order.customer_name}")
     if order.phone:
         lines.append(f"📞 {order.phone}")
     lines.append(f"✉️ {order.email}")
-    when = order.pickup_date + (f" · {order.pickup_time} Uhr" if order.pickup_time else "")
+    when = fmt.date_de(order.pickup_date) + (f" · {order.pickup_time} Uhr" if order.pickup_time else "")
     lines.append(f"🚚 {order.method} — {when}")
     if order.method == "Lieferung" and order.address:
         lines.append(f"📍 {order.address}")
@@ -106,26 +120,30 @@ def _format_order_message(order, business_name: str) -> str:
         if item.get("unit_price") is None:
             price = "Preis auf Anfrage"
         else:
-            price = f"{item['unit_price']:.2f} € × {item['qty']} = {item['unit_price'] * item['qty']:.2f} €"
+            price = f"{fmt.euro(item['unit_price'])} × {item['qty']} = {fmt.euro(item['unit_price'] * item['qty'])}"
         lines.append(f"• {item['qty']}× {item['name']} — {price}")
     if order.delivery_fee:
-        lines.append(f"• Lieferpauschale: {order.delivery_fee:.2f} €")
+        lines.append(f"• Lieferpauschale: {fmt.euro(order.delivery_fee)}")
     lines.append("")
-    lines.append(f"Gesamt (geschätzt): {order.total_estimate:.2f} €")
+    lines.append(f"Gesamt inkl. USt.: {fmt.euro(order.total_estimate)}")
     if order.message:
         lines.append(f"\n📝 {order.message}")
     lines.append("")
     lines.append("👉 Zum Bestätigen mit ✅ reagieren, zum Ablehnen mit ❌.")
+    lines.append(f"Später: „storno {order.id}“ storniert die bestätigte Bestellung, "
+                 f"„rechnung {order.id}“ schickt die Rechnung erneut.")
+    if note:
+        lines.append(note)
     return "\n".join(lines)
 
 
-async def _send_order_to_chef_async(order, business_name: str) -> bool:
+async def _send_order_to_chef_async(order, business_name: str, note: str = "") -> bool:
     if not is_configured():
         return False
     room_id = _cfg()["MATRIX_ROOM_ID"]
     client = await build_client(device_id=_ephemeral_device_id())
     try:
-        text = _format_order_message(order, business_name)
+        text = _format_order_message(order, business_name, note)
         event_id = await _room_send_text(client, room_id, text)
         if not event_id:
             return False
@@ -139,12 +157,12 @@ async def _send_order_to_chef_async(order, business_name: str) -> bool:
         await client.close()
 
 
-def send_order_to_chef(order, business_name: str) -> bool:
+def send_order_to_chef(order, business_name: str, note: str = "") -> bool:
     """Sync-Wrapper — für den Aufruf aus dem synchronen Flask-Request-Handler
     (services/orders.py:create_order, läuft im normalen WSGI-Request-Kontext)."""
     if not is_configured():
         return False
-    return asyncio.run(_send_order_to_chef_async(order, business_name))
+    return asyncio.run(_send_order_to_chef_async(order, business_name, note))
 
 
 async def send_status_update(order, text: str, client: AsyncClient | None = None) -> None:

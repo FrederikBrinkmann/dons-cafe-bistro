@@ -10,6 +10,7 @@ from .extensions import db
 from .models import Order
 from .routes.api import api_bp
 from .routes.site import site_bp
+from .services.einvoice import seller_settings
 from .services.slots import SlotRules, to_minutes
 
 
@@ -57,9 +58,18 @@ def create_app(config_class: type = Config) -> Flask:
 
     # Fehler in den Terminregeln (.env) sofort beim Start melden, nicht erst bei der ersten Bestellung.
     SlotRules.from_config(app.config)
-    for key in ("ORDER_DECISION_START", "ORDER_DECISION_END"):
-        if to_minutes(app.config.get(key, "")) is None:
-            raise ValueError(f"{key}: bitte als HH:MM angeben.")
+    decision = [to_minutes(app.config.get(key, "")) for key in ("ORDER_DECISION_START", "ORDER_DECISION_END")]
+    if None in decision or decision[0] >= decision[1]:
+        raise ValueError("ORDER_DECISION_START/ORDER_DECISION_END: bitte als HH:MM angeben, Beginn vor Ende.")
+
+    # Ohne Steuernummer/USt-IdNr. werden keine Rechnungen verschickt (orders.issue_invoice):
+    # beim Start laut melden, nicht erst bei der ersten bestätigten Bestellung.
+    if not app.config.get("TESTING"):
+        seller = seller_settings(app.config, app.config["BUSINESS_INFO"])
+        if not seller.has_tax_id():
+            logging.getLogger(__name__).error(
+                "SELLER_TAX_NUMBER bzw. SELLER_VAT_ID fehlt oder ist ungültig: Bestätigungen gehen ohne "
+                "Rechnung raus, bis die Steuernummer in .env steht.")
 
     app.register_blueprint(site_bp)
     app.register_blueprint(api_bp)

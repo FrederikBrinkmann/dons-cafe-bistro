@@ -5,7 +5,14 @@ E-Rechnung (XRechnung). Beide verwenden dieselben Zahlen aus services/einvoice.p
 Gestaltung: A4 mit Rändern nach DIN 5008 (links 25 mm, Anschriftfeld ab 45 mm),
 Logo und Schrift der Website (Mulish, SIL OFL, eingebettet als Teilmenge), Farben
 der Website (Oliv #585c3b/#42452b, Creme #f5f3ea). Logo und Schriften liegen in
-data/invoice/ (siehe README.md dort)."""
+data/invoice/ (siehe README.md dort).
+
+Kundenangaben in anderen Schriften (Kyrillisch, Griechisch, CJK) setzt die Rechnung mit
+Ersatzschriften; was keine Schrift kann, erscheint als „?“ und wird gemeldet
+(`unsupported_chars`), damit nie still ein Name fehlt.
+
+Stornorechnungen entstehen aus den archivierten Daten der Originalrechnung
+(services/archive.py, einvoice.storno_data) und zeigen die Beträge mit Minuszeichen."""
 import io
 import logging
 import re
@@ -22,12 +29,14 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 from reportlab.platypus import (BaseDocTemplate, Frame, KeepTogether, PageTemplate, Paragraph, Spacer, Table,
                                 TableStyle)
 
-from . import einvoice, menu
+from . import einvoice, fmt, menu
 
 log = logging.getLogger(__name__)
 
@@ -52,26 +61,95 @@ NEXT_TOP = 30 * mm             # Folgeseiten: schmale Kopfzeile
 FOOTER_RULE = 24 * mm          # Linie über der Fußzeile, rechts daneben die Seitenzahl
 
 FONT, FONT_BOLD, FONT_HEAVY = "Helvetica", "Helvetica-Bold", "Helvetica-Bold"
+FALLBACK, FALLBACK_BOLD = "NotoSans", "NotoSans-Bold"
+CJK, HANGUL = "STSong-Light", "HYSMyeongJo-Medium"
+_GLYPHS: dict[str, set[int]] = {}  # Schrift -> enthaltene Zeichen (nur eingebettete TTFs)
 
 rl_config.useA85 = 0  # Bilder binär statt ASCII85 einbetten (PDF etwa ein Viertel kleiner)
 
 
 def _register_fonts() -> None:
-    """Mulish (Website-Schrift) einbetten; ohne die Dateien bleibt es bei Helvetica."""
+    """Mulish (Website-Schrift) einbetten; ohne die Dateien bleibt es bei Helvetica.
+    Dazu Noto Sans und die Asienschriften von reportlab als Ersatz für fehlende Zeichen."""
     global FONT, FONT_BOLD, FONT_HEAVY
     if FONT == "Mulish":
         return
     try:
         for name, file in (("Mulish", "Mulish-Regular.ttf"), ("Mulish-Bold", "Mulish-Bold.ttf"),
-                           ("Mulish-ExtraBold", "Mulish-ExtraBold.ttf")):
+                           ("Mulish-ExtraBold", "Mulish-ExtraBold.ttf"), (FALLBACK, "NotoSans-Regular.ttf"),
+                           (FALLBACK_BOLD, "NotoSans-Bold.ttf")):
             if name not in pdfmetrics.getRegisteredFontNames():
                 pdfmetrics.registerFont(TTFont(name, str(ASSETS / file)))
+            _GLYPHS[name] = set(pdfmetrics.getFont(name).face.charToGlyph)
         pdfmetrics.registerFontFamily("Mulish", normal="Mulish", bold="Mulish-Bold",
                                       italic="Mulish", boldItalic="Mulish-Bold")
+        for name in (CJK, HANGUL):
+            if name not in pdfmetrics.getRegisteredFontNames():
+                pdfmetrics.registerFont(UnicodeCIDFont(name))
     except Exception:  # pragma: no cover - nur wenn die Schriftdateien fehlen
         log.exception("Schrift Mulish nicht verfügbar, Rechnung mit Helvetica.")
+        _GLYPHS.clear()
         return
     FONT, FONT_BOLD, FONT_HEAVY = "Mulish", "Mulish-Bold", "Mulish-ExtraBold"
+
+
+def _is_hangul(code: int) -> bool:
+    return 0xAC00 <= code <= 0xD7AF or 0x1100 <= code <= 0x11FF or 0x3130 <= code <= 0x318F
+
+
+def _is_cjk(code: int) -> bool:
+    return (0x3000 <= code <= 0x30FF or 0x3400 <= code <= 0x4DBF or 0x4E00 <= code <= 0x9FFF
+            or 0xF900 <= code <= 0xFAFF or 0xFF00 <= code <= 0xFFEF)
+
+
+def _font_for(char: str, bold: bool) -> str | None:
+    """None: Hauptschrift; sonst die Ersatzschrift oder "?" (kein Zeichen vorhanden)."""
+    code = ord(char)
+    if not _GLYPHS or code in _GLYPHS[FONT] or char in "\n\t":
+        return None
+    if code in _GLYPHS[FALLBACK]:
+        return FALLBACK_BOLD if bold else FALLBACK
+    if _is_hangul(code):
+        return HANGUL
+    if _is_cjk(code):
+        return CJK
+    return "?"
+
+
+def unsupported_chars(*texts) -> str:
+    """Zeichen, die die Rechnung nicht darstellen kann (erscheinen dort als „?“)."""
+    _register_fonts()
+    found = []
+    for text in texts:
+        for char in str(text or ""):
+            if _font_for(char, False) == "?" and char not in found:
+                found.append(char)
+    return "".join(found)
+
+
+def order_unsupported_chars(order) -> str:
+    return unsupported_chars(order.customer_name, order.address, getattr(order, "company", ""),
+                             getattr(order, "billing_street", ""), getattr(order, "billing_city", ""),
+                             getattr(order, "buyer_reference", ""))
+
+
+def _markup(text, bold: bool = False) -> str:
+    """Text für Paragraph: escaped, Abschnitte ohne Mulish-Zeichen in der Ersatzschrift."""
+    out, run, current = [], [], None
+    for char in str(text):
+        font = _font_for(char, bold)
+        if font == "?":
+            font, char = None, "?"
+        if font != current and run:
+            chunk = escape("".join(run))
+            out.append(f'<font name="{current}">{chunk}</font>' if current else chunk)
+            run = []
+        current = font
+        run.append(char)
+    if run:
+        chunk = escape("".join(run))
+        out.append(f'<font name="{current}">{chunk}</font>' if current else chunk)
+    return "".join(out)
 
 
 def _business_info() -> dict:
@@ -80,18 +158,30 @@ def _business_info() -> dict:
 
 def invoice_data(order) -> einvoice.InvoiceData:
     try:
-        kinds = menu.kinds()
-    except Exception:  # Formular nicht lesbar: dann zählen nur die gespeicherten Arten
+        kinds, names = menu.kinds(), menu.invoice_names()
+    except Exception:  # Formular nicht lesbar: dann zählen nur die gespeicherten Angaben
         log.exception("Bestellformular nicht lesbar, Steuersätze ohne Produktart.")
-        kinds = {}
-    return einvoice.order_invoice_data(order, current_app.config, _business_info(), kinds)
+        kinds, names = {}, {}
+    return einvoice.order_invoice_data(order, current_app.config, _business_info(), kinds, names)
 
 
-def generate_xrechnung(order) -> bytes | None:
+def order_data_or_none(order) -> einvoice.InvoiceData | None:
+    """Rechnungsdaten; None bei Positionen ohne Preis (dann nur eine Übersicht)."""
+    try:
+        return invoice_data(order)
+    except einvoice.InvoiceDataError:
+        return None
+
+
+_FROM_ORDER = object()
+
+
+def generate_xrechnung(order, data=_FROM_ORDER) -> bytes | None:
     """XRechnung für Geschäftskunden; None, wenn Angaben fehlen (wird geloggt)."""
     try:
-        data = invoice_data(order)
-        if data.buyer is None:
+        if data is _FROM_ORDER:
+            data = invoice_data(order)
+        if data is None or data.buyer is None:
             return None
         return einvoice.xrechnung_xml(data)
     except einvoice.InvoiceDataError as exc:
@@ -103,12 +193,11 @@ def generate_xrechnung(order) -> bytes | None:
 
 def _amount(value) -> str:
     """1234.5 -> "1.234,50" """
-    text = f"{Decimal(str(value)):,.2f}"
-    return text.replace(",", "X").replace(".", ",").replace("X", ".")
+    return fmt.amount(value)
 
 
 def _euro(value) -> str:
-    return f"{_amount(value)}\u00a0€"
+    return fmt.euro(value, nbsp=True)
 
 
 def _rate(rate) -> str:
@@ -116,7 +205,7 @@ def _rate(rate) -> str:
 
 
 def _date(value: date) -> str:
-    return value.strftime("%d.%m.%Y")
+    return fmt.date_de(value)
 
 
 def _iban(iban: str) -> str:
@@ -160,18 +249,56 @@ class _NumberedCanvas(canvas.Canvas):
         super().save()
 
 
-def _draw_lines(c, x, top, lines, size=7, leading=9.2, align="left"):
+def _wrap(text: str, font: str, size: float, width: float) -> list[str]:
+    """Zeilen, die in width passen: Umbruch an Leerzeichen, überlange Wörter hart."""
+    lines, line = [], ""
+    for word in text.split(" "):
+        candidate = f"{line} {word}" if line else word
+        if stringWidth(candidate, font, size) <= width:
+            line = candidate
+            continue
+        if line:
+            lines.append(line)
+        while stringWidth(word, font, size) > width and len(word) > 1:
+            cut = len(word)
+            while cut > 1 and stringWidth(word[:cut], font, size) > width:
+                cut -= 1
+            lines.append(word[:cut])
+            word = word[cut:]
+        line = word
+    lines.append(line)
+    return lines
+
+
+def _draw_lines(c, x, top, lines, size=7, leading=9.2, align="left", width=None):
+    """Zeilen (text, fett[, höchstens n Zeilen]) untereinander; mit width umgebrochen,
+    was über n Zeilen hinausgeht, wird mit … gekürzt."""
+    rows = []
+    for text, bold, *limit in lines:
+        font = FONT_BOLD if bold else FONT
+        parts = _wrap(text, font, size, width) if width else [text]
+        if limit and len(parts) > limit[0]:
+            parts = parts[:limit[0]]
+            last = parts[-1]
+            while last and stringWidth(last + "…", font, size) > width:
+                last = last[:-1]
+            parts[-1] = last.rstrip() + "…"
+        rows += [(part, font) for part in parts]
     y = top
-    for text, bold in lines:
-        c.setFont(FONT_BOLD if bold else FONT, size)
+    for text, font in rows:
+        c.setFont(font, size)
         if align == "right":
             c.drawRightString(x, y, text)
         else:
             c.drawString(x, y, text)
         y -= leading
+    return len(rows)
 
 
-def _page_decorations(seller: einvoice.Seller, business: dict, number: str, issue: str):
+FOOTER_COLUMNS = [(0, 36 * mm), (38 * mm, 40 * mm), (80 * mm, 38 * mm), (120 * mm, WIDTH - 120 * mm)]
+
+
+def _page_decorations(seller: einvoice.Seller, business: dict, number: str, issue: str, title: str = "Rechnung"):
     brand = business.get("name", "Don's Café & Bistro")
     domain = _domain(business)
 
@@ -181,18 +308,18 @@ def _page_decorations(seller: einvoice.Seller, business: dict, number: str, issu
         c.line(LEFT, FOOTER_RULE, PAGE_W - RIGHT - 20 * mm, FOOTER_RULE)
         c.setFillColor(MUTED)
         top = FOOTER_RULE - 4 * mm
-        columns = [0, 38 * mm, 80 * mm, 120 * mm]
-        company = [(seller.name, True)]
+        # höchstens fünf Zeilen je Spalte; lange Angaben werden umgebrochen bzw. gekürzt
+        company = [(seller.name, True, 2)]
         if seller.owner:
-            company.append((f"Inhaber: {seller.owner}", False))
-        company += [(seller.street, False), (f"{seller.postcode} {seller.city}", False)]
+            company.append((f"Inhaber: {seller.owner}", False, 1))
+        company += [(seller.street, False, 1), (f"{seller.postcode} {seller.city}", False, 1)]
         contact = [("Kontakt", True)]
         if seller.phone:
-            contact.append((f"Tel. {seller.phone}", False))
+            contact.append((f"Tel. {seller.phone}", False, 1))
         if seller.email:
-            contact.append((seller.email, False))
+            contact.append((seller.email, False, 2))
         if domain:
-            contact.append((domain, False))
+            contact.append((domain, False, 1))
         tax = [("Steuer", True)]
         if seller.tax_number:
             tax.append((f"Steuernummer {seller.tax_number}", False))
@@ -201,19 +328,19 @@ def _page_decorations(seller: einvoice.Seller, business: dict, number: str, issu
         bank = [("Bankverbindung", True)]
         if seller.iban:
             if seller.bank:
-                bank.append((seller.bank, False))
+                bank.append((seller.bank, False, 2))
             bank.append((f"IBAN {_iban(seller.iban)}", False))
             if seller.bic:
                 bank.append((f"BIC {seller.bic}", False))
-        for offset, lines in zip(columns, (company, contact, tax, bank)):
+        for (offset, width), lines in zip(FOOTER_COLUMNS, (company, contact, tax, bank)):
             if len(lines) > 1:
-                _draw_lines(c, LEFT + offset, top, lines)
-        if len(tax) == 1:  # Pflichtangabe fehlt: sichtbar machen statt still weglassen
-            _draw_lines(c, LEFT + columns[2], top, tax)
+                _draw_lines(c, LEFT + offset, top, lines, width=width)
+        if len(tax) == 1:  # Pflichtangabe fehlt: sichtbar machen (solche Rechnungen werden nicht verschickt)
+            offset, width = FOOTER_COLUMNS[2]
+            _draw_lines(c, LEFT + offset, top, tax)
             c.setFillColor(WARN)
-            _draw_lines(c, LEFT + columns[2], top - 9.2, [("[Steuernummer fehlt:", False),
-                                                          ("SELLER_TAX_NUMBER bzw.", False),
-                                                          ("SELLER_VAT_ID setzen]", False)])
+            _draw_lines(c, LEFT + offset, top - 9.2, [("[Steuernummer fehlt: SELLER_TAX_NUMBER bzw. "
+                                                       "SELLER_VAT_ID setzen]", False)], width=width)
 
     def first_page(c, doc):
         c.saveState()
@@ -226,7 +353,13 @@ def _page_decorations(seller: einvoice.Seller, business: dict, number: str, issu
             c.setFillColor(GREEN_DEEP)
             c.drawString(LEFT, PAGE_H - 25 * mm, brand)
         c.setFillColor(GREEN_DEEP)
-        lines = [(brand, True), (f"{seller.street} · {seller.postcode} {seller.city}", False)]
+        # Marke und Rechtsträger zusammen zeigen, damit „Dons Cafe Bistro“ in Absenderzeile,
+        # Zahlungsbox und Fußzeile erkennbar dasselbe Unternehmen ist.
+        legal = seller.name + (f" · Inh. {seller.owner}" if seller.owner else "")
+        lines = [(brand, True)]
+        if seller.name and legal != brand:
+            lines.append((legal, False))
+        lines.append((f"{seller.street} · {seller.postcode} {seller.city}", False))
         if seller.phone:
             lines.append((f"Tel. {seller.phone}", False))
         if domain:
@@ -245,7 +378,7 @@ def _page_decorations(seller: einvoice.Seller, business: dict, number: str, issu
                         height=width * LOGO_RATIO, mask="auto")
         c.setFont(FONT_BOLD, 8.5)
         c.setFillColor(GREEN_DEEP)
-        c.drawRightString(PAGE_W - RIGHT, PAGE_H - 16 * mm, f"Rechnung {number}")
+        c.drawRightString(PAGE_W - RIGHT, PAGE_H - 16 * mm, f"{title} {number}")
         c.setFont(FONT, 7.5)
         c.setFillColor(MUTED)
         c.drawRightString(PAGE_W - RIGHT, PAGE_H - 20 * mm, f"vom {issue} · Fortsetzung")
@@ -279,7 +412,7 @@ def _styles() -> dict:
 
 
 def _p(text, style) -> Paragraph:
-    return Paragraph(escape(str(text)), style)
+    return Paragraph(_markup(text, bold=style.fontName in (FONT_BOLD, FONT_HEAVY)), style)
 
 
 def _address_block(order, seller, buyer, st) -> list:
@@ -301,8 +434,13 @@ def _info_block(order, data, buyer, st) -> Table:
     if order.pickup_time:
         service += f", {order.pickup_time}\u00a0Uhr"
     rows = [
-        ("Rechnungsnr.", einvoice.invoice_number(order)),
+        ("Rechnungsnr.", data.number if data else einvoice.invoice_number(order)),
         ("Rechnungsdatum", _date(issued)),
+    ]
+    if data and data.is_storno:
+        rows.append(("Storno zu", f"Rechnung {data.original_number}"
+                     + (f" vom {_date(data.original_date)}" if data.original_date else "")))
+    rows += [
         ("Bestellung", f"Nr. {order.id} vom {_date(einvoice.local_date(order.created_at))}"),
         ("Leistungsdatum", service),
         ("Leistung", order.method),
@@ -323,8 +461,14 @@ def _info_block(order, data, buyer, st) -> Table:
     return table
 
 
+def _sign(data) -> Decimal:
+    """Stornorechnung: alle Beträge mit Minuszeichen."""
+    return Decimal(-1) if data is not None and data.is_storno else Decimal(1)
+
+
 def _items_table(order, data, st) -> Table:
     gross = data is None or data.prices_include_vat
+    sign = _sign(data)
     suffix = "brutto" if gross else "netto"
     head = [_p("Pos.", st["head"]), _p("Menge", st["head_r"]), _p("Bezeichnung", st["head"]),
             _p("USt.", st["head_r"]), _p(f"Einzelpreis {suffix}", st["head_r"]),
@@ -335,7 +479,7 @@ def _items_table(order, data, st) -> Table:
             shown = line.gross if gross else line.net
             unit = shown / line.quantity if gross else line.net_unit
             rows.append([str(index), str(line.quantity), _p(line.name, st["cell"]), _rate(line.rate),
-                         _euro(unit), _euro(shown)])
+                         _euro(sign * unit), _euro(sign * shown)])
     else:
         items = list(order.items())
         for index, item in enumerate(items, 1):
@@ -374,13 +518,15 @@ def _totals(order, data, st) -> list:
         total.setStyle(TableStyle([("FONTNAME", (0, 0), (-1, -1), FONT_BOLD), ("ALIGN", (0, 0), (-1, -1), "RIGHT"),
                                    ("FONTSIZE", (0, 0), (-1, -1), 9.5)]))
         return [total]
+    sign = _sign(data)
     rows = [["", "Netto", "USt.", "Brutto"]]
     for rate in sorted(data.bases):
-        rows.append([f"USt. {_rate(rate)}", _euro(data.bases[rate]), _euro(data.taxes[rate]),
-                     _euro(data.bases[rate] + data.taxes[rate])])
+        rows.append([f"USt. {_rate(rate)}", _euro(sign * data.bases[rate]), _euro(sign * data.taxes[rate]),
+                     _euro(sign * (data.bases[rate] + data.taxes[rate]))])
     several = len(data.bases) > 1
     if several:
-        rows.append(["Summe", _euro(data.net_total), _euro(data.tax_total), _euro(data.gross_total)])
+        rows.append(["Summe", _euro(sign * data.net_total), _euro(sign * data.tax_total),
+                     _euro(sign * data.gross_total)])
     breakdown = Table(rows, colWidths=widths)
     breakdown.setStyle(TableStyle([
         ("FONTNAME", (0, 0), (-1, -1), FONT),
@@ -397,7 +543,8 @@ def _totals(order, data, st) -> list:
         ("LEFTPADDING", (0, 0), (-1, -1), 0),
         ("RIGHTPADDING", (0, 0), (-1, -1), 4),
     ]))
-    total = Table([["Rechnungsbetrag", _euro(data.gross_total)]], colWidths=[sum(widths) - 38 * mm, 38 * mm])
+    total = Table([["Stornobetrag" if data.is_storno else "Rechnungsbetrag", _euro(sign * data.gross_total)]],
+                  colWidths=[sum(widths) - 38 * mm, 38 * mm])
     total.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), GREEN_DEEP),
         ("TEXTCOLOR", (0, 0), (-1, -1), colors.white),
@@ -424,18 +571,24 @@ def _totals(order, data, st) -> list:
 
 def _payment(order, data, seller, st) -> list:
     service = _date(date.fromisoformat(order.pickup_date))
-    if data and data.bank_transfer:
+    if data and data.is_storno:
+        left = [_p("Erstattung", st["section"]),
+                Paragraph(f"Sie müssen nichts bezahlen. Falls Sie die Rechnung {escape(data.original_number)} "
+                          "bereits bezahlt haben, erstatten wir Ihnen den Betrag.", st["base"])]
+        cells, widths = [[left]], [WIDTH]
+    elif data and data.bank_transfer:
         text = (f"Bitte überweisen Sie <b>{_euro(data.gross_total)}</b> ohne Abzug bis zum "
                 f"<b>{_date(data.due_date)}</b> auf das nebenstehende Konto.<br/>"
                 f"Verwendungszweck: <b>{escape(data.number)}</b>")
-        rows = [("Kontoinhaber", seller.name), ("IBAN", _iban(seller.iban))]
+        rows = [("Kontoinhaber", seller.payee_name), ("IBAN", _iban(seller.iban))]
         if seller.bic:
             rows.append(("BIC", seller.bic))
         if seller.bank:
             rows.append(("Bank", seller.bank))
         bank = Table([[_p(label, st["label"]), _p(value, st["value"])] for label, value in rows],
                      colWidths=[22 * mm, 52 * mm])
-        bank.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+        bank.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"),
+                                  ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
                                   ("TOPPADDING", (0, 0), (-1, -1), 0.6), ("BOTTOMPADDING", (0, 0), (-1, -1), 0.6)]))
         left = [_p("Zahlung per Überweisung", st["section"]), Paragraph(text, st["base"])]
         cells, widths = [[left, bank]], [WIDTH - 78 * mm, 78 * mm]
@@ -459,26 +612,35 @@ def _payment(order, data, seller, st) -> list:
     return [box]
 
 
-def generate_invoice_pdf(order) -> bytes:
+def _intro(data) -> str:
+    if data and data.is_storno:
+        when = f" vom {_date(data.original_date)}" if data.original_date else ""
+        return (f"Die Bestellung wurde storniert. Hiermit stornieren wir die Rechnung "
+                f"{escape(data.original_number)}{when} vollständig:")
+    return "Vielen Dank für die Bestellung! Wir berechnen folgende Leistungen:"
+
+
+def generate_invoice_pdf(order, data=_FROM_ORDER) -> bytes:
+    """PDF zur Bestellung. data: fertige Rechnungsdaten (z. B. Storno aus dem Archiv);
+    ohne Angabe aus der Bestellung, None bei Positionen ohne Preis (nur Übersicht)."""
     _register_fonts()
     business = _business_info()
-    try:
-        data = invoice_data(order)
-    except einvoice.InvoiceDataError:
-        data = None  # z. B. Preis auf Anfrage: einfache Übersicht ohne Steuerausweis
-    seller = einvoice.seller_settings(current_app.config, business)
-    buyer = einvoice.order_buyer(order)
-    number = einvoice.invoice_number(order)
+    if data is _FROM_ORDER:
+        data = order_data_or_none(order)
+    seller = data.seller if data else einvoice.seller_settings(current_app.config, business)
+    buyer = data.buyer if data else einvoice.order_buyer(order)
+    number = data.number if data else einvoice.invoice_number(order)
     issued = data.issue_date if data else einvoice.local_date(order.confirmed_at or order.created_at)
+    title = "Stornorechnung" if data and data.is_storno else "Rechnung"
     st = _styles()
 
     buffer = io.BytesIO()
     doc = BaseDocTemplate(
         buffer, pagesize=A4, leftMargin=LEFT, rightMargin=RIGHT, topMargin=NEXT_TOP, bottomMargin=FOOTER_TOP,
-        title=f"Rechnung {number}", author=seller.name, subject=f"Rechnung {number} zu Bestellung {order.id}",
+        title=f"{title} {number}", author=seller.name, subject=f"{title} {number} zu Bestellung {order.id}",
         creator=business.get("name", "Don's Café & Bistro"),
     )
-    first_page, later_pages = _page_decorations(seller, business, number, _date(issued))
+    first_page, later_pages = _page_decorations(seller, business, number, _date(issued), title)
     frame = dict(x1=LEFT, width=WIDTH, leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
     doc.addPageTemplates([
         PageTemplate("first", [Frame(y1=FOOTER_TOP, height=PAGE_H - FIRST_TOP - FOOTER_TOP, id="first", **frame)],
@@ -494,9 +656,9 @@ def generate_invoice_pdf(order) -> bytes:
     story = [
         head,
         Spacer(1, 10 * mm),
-        Paragraph(f"Rechnung <font size=13 color='#71725f'>&nbsp;{escape(number)}</font>", st["title"]),
+        Paragraph(f"{title} <font size=13 color='#71725f'>&nbsp;{escape(number)}</font>", st["title"]),
         Spacer(1, 2.5 * mm),
-        Paragraph("Vielen Dank für die Bestellung! Wir berechnen folgende Leistungen:", st["base"]),
+        Paragraph(_intro(data), st["base"]),
         Spacer(1, 4 * mm),
         _items_table(order, data, st),
         Spacer(1, 3.5 * mm),

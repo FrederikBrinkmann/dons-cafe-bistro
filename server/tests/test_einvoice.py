@@ -118,10 +118,12 @@ KOSIT_HOME = os.environ.get("KOSIT_HOME")
 
 
 @pytest.mark.skipif(not KOSIT_HOME, reason="KOSIT_HOME nicht gesetzt")
-@pytest.mark.parametrize("variant", ["vat_id", "tax_number", "gross"])
+@pytest.mark.parametrize("variant", ["vat_id", "tax_number", "gross", "storno"])
 def test_kosit_accepts(tmp_path, variant):
     if variant == "vat_id":
         data = original_24001()
+    elif variant == "storno":
+        data = einvoice.storno_data(original_24001(prices_include_vat=True), "ST-24001", date(2024, 12, 2))
     elif variant == "tax_number":
         data = original_24001(vat_id="", tax_number="19 123 45678")
     else:

@@ -1,6 +1,6 @@
 """Bestellregeln: Preise nur vom Server, Fristen, Adresse, Limit, Kundenmails."""
 import asyncio
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import pytest
 
@@ -48,15 +48,23 @@ def test_server_sets_price_and_delivery_fee(app):
 
 
 def test_lead_time(app):
-    now = datetime.now(orders.LOCAL_TZ).replace(tzinfo=None)
-    first_day = (now + timedelta(hours=48)).strftime("%Y-%m-%d")
-    if now.strftime("%H:%M") < "23:44":  # ohne Uhrzeit zählt die letzte wählbare (23:45)
-        assert post(app, pickup_date=first_day, pickup_time="").status_code == 201
+    now = orders.local_now()
+    with app.app_context():
+        rules = orders.slot_rules()
+        first_day = rules.bookable_days(now, 1)[0]
+        free = rules.times_for(first_day, now)
+    if len(free) > 2 and free[0] != "00:00":
+        # angebrochener erster Tag: ohne Uhrzeit nicht, mit einer freien Uhrzeit schon
+        response = post(app, pickup_date=first_day.isoformat(), pickup_time="")
+        assert response.status_code == 400 and "frühestens" in response.get_json()["error"]
+        assert post(app, pickup_date=first_day.isoformat(), pickup_time=free[1]).status_code == 201
     assert post(app, pickup_date=(now + timedelta(days=1)).strftime("%Y-%m-%d")).status_code == 400
+    assert post(app, pickup_date=(now + timedelta(days=3)).strftime("%Y-%m-%d"), pickup_time="").status_code == 201
 
 
 @pytest.mark.parametrize("body", [[], "x", {"agb_accepted": True, "items": 5},
-                                  order_payload(items=[1]), order_payload(email="a@b.de, c@d.de")])
+                                  order_payload(items=[1]), order_payload(email="a@b.de, c@d.de"),
+                                  order_payload(total_estimate=10**400)])
 def test_bad_input_is_400(app, body):
     assert app.test_client().post("/api/orders", json=body).status_code == 400
 
@@ -73,7 +81,7 @@ def test_rate_limit(app):
 
 def test_receipt_and_mail_failure_warning(app, monkeypatch):
     mails, notes = [], []
-    monkeypatch.setattr(orders.email_service, "_send", lambda s, r, b, attachments=None: mails.append((s, r, b)))
+    monkeypatch.setattr(orders.email_service, "_send", lambda s, r, b, **kw: mails.append((s, r, b)))
 
     async def note(order, text, client=None):
         notes.append(text)

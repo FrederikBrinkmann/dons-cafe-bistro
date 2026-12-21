@@ -22,8 +22,12 @@ Kunde füllt Bestellformular aus
         ▼
 matrix_worker.py (separater Dauerprozess) hört per Matrix-Sync auf Reaktionen
         │
-        ├─ Chef reagiert mit ✅ → Status "bestaetigt", PDF-Rechnung + Bestätigungsmail an Kunden
-        └─ Chef reagiert mit ❌ → Status "abgelehnt", Absage-Mail an Kunden
+        ├─ Chef reagiert mit ✅ → Status "bestaetigt", Rechnung ausstellen + ablegen, Bestätigungsmail
+        │                         mit Rechnung an Kunden (Kopie an INVOICE_COPY_EMAIL)
+        ├─ Chef reagiert mit ❌ → Status "abgelehnt", Absage-Mail an Kunden
+        │    (außerhalb 08:00–18:00 wird die Reaktion vorgemerkt und um 08:00 ausgeführt)
+        ├─ Chef schreibt „storno 57“   → Status "storniert", Stornorechnung an Kunden
+        └─ Chef schreibt „rechnung 57“ → abgelegte Rechnung (erneut) an Kunden
 ```
 
 Es gibt bewusst **keine** eigene Admin-Weboberfläche — Matrix (z. B. Element als App/Web-Client)
@@ -78,7 +82,7 @@ Danach ist die Website unter `http://127.0.0.1:8000` erreichbar.
    (Format `!abcDEF:matrix.org`, in Element unter Raumeinstellungen → Erweitert sichtbar)
    → `MATRIX_ROOM_ID`.
 4. **Chef-ID eintragen:** Die Matrix-ID des Chefs (z. B. `@chef:matrix.org`) → `MATRIX_CHEF_USER_ID`.
-   Nur Reaktionen von diesem Account werden als Bestätigung/Ablehnung gewertet.
+   Nur Reaktionen und Befehle („storno 57“, „rechnung 57“) von diesem Account werden ausgeführt.
 5. Ohne diese Werte funktioniert die Bestätigung nicht — Bestellungen gehen dann automatisch per
    **E-Mail-Fallback** an `STORE_NOTIFICATION_EMAIL`, müssen dann aber manuell bearbeitet werden
    (aktuell gibt es dafür noch keine Weboberfläche, siehe TODOs unten).
@@ -90,17 +94,25 @@ Danach ist die Website unter `http://127.0.0.1:8000` erreichbar.
 ## Bestelltermine
 
 Bestellen geht rund um die Uhr und an jedem Tag; ob Don annimmt, entscheidet er danach per Matrix.
-Das Formular zeigt die nächsten `ORDER_DAYS_SHOWN` buchbaren Tage als Auswahlleiste (plus „Anderes
-Datum“ bis `ORDER_MAX_DAYS_AHEAD` Tage im Voraus) und die Uhrzeiten von `ORDER_SLOT_START` bis
-`ORDER_SLOT_END` (einschließlich) im Raster `ORDER_SLOT_STEP_MIN`, immer im 24-Stunden-Format.
-Am ersten Tag erscheinen nur Uhrzeiten nach Ablauf von `LEAD_TIME_HOURS`; ein Tag ohne freie Uhrzeit
-wird nicht angeboten. `ORDER_TIME_REQUIRED=true` macht die Uhrzeit zur Pflicht; ohne Uhrzeit zählt
-für die Vorlaufzeit die letzte Uhrzeit des Tages.
+Das Formular zeigt die nächsten `ORDER_DAYS_SHOWN` (Standard 21) buchbaren Tage als Auswahlleiste;
+darunter öffnet „Anderes Datum im Kalender wählen“ einen Kalender für alle buchbaren Tage bis
+`ORDER_MAX_DAYS_AHEAD` Tage im Voraus. Uhrzeiten gibt es von `ORDER_SLOT_START` bis
+`ORDER_SLOT_END` (einschließlich) im Raster `ORDER_SLOT_STEP_MIN`, immer im 24-Stunden-Format und
+nach Tageszeit gruppiert. Am ersten Tag erscheinen nur Uhrzeiten nach Ablauf von `LEAD_TIME_HOURS`;
+ein Tag ohne freie Uhrzeit wird nicht angeboten. `ORDER_TIME_REQUIRED=true` macht die Uhrzeit zur
+Pflicht. Ohne Uhrzeit zählt für die Vorlaufzeit die erste Uhrzeit des Tages: Am angebrochenen ersten
+Tag muss der Kunde deshalb eine Uhrzeit wählen (das Formular zeigt „Bitte wählen (ab 14:15 Uhr)“).
 
 Die Regeln liefert `GET /api/order-slots` an das Formular (`assets/order-slots.js`); `services/slots.py`
-prüft jede Bestellung trotzdem selbst. `ORDER_DECISION_START`/`ORDER_DECISION_END` (Standard 08:00
-bis 18:00) erscheinen als Hinweis im Formular und in der Eingangsbestätigung, wann Don Bestellungen
-annimmt oder ablehnt; technisch gesperrt wird außerhalb davon nichts.
+prüft jede Bestellung trotzdem selbst.
+
+**Annahmezeit:** Bestellen geht immer; Annahme und Absage gehen nur zwischen
+`ORDER_DECISION_START` und `ORDER_DECISION_END` (Standard 08:00 bis 18:00, Ortszeit Kiel) an den
+Kunden, so wie es Formular und Eingangsbestätigung ankündigen. Reagiert Don außerhalb mit ✅/❌,
+merkt der Bot die Entscheidung vor (`orders.pending_action`), bestätigt das in Matrix („wird um
+08:00 Uhr ausgeführt“) und führt sie zu Beginn der nächsten Annahmezeit aus; eine spätere andere
+Reaktion ersetzt sie. Die Matrix-Nachricht zu einer Bestellung, die außerhalb eingeht, kommt sofort
+und trägt einen entsprechenden Hinweis.
 
 ## Rechnungen und E-Rechnung (XRechnung)
 
@@ -134,8 +146,36 @@ annimmt oder ablehnt; technisch gesperrt wird außerhalb davon nichts.
   `invoice.payment_days`, Standard 14 Tage). Fehlt etwas, wird nur die PDF verschickt und der
   Grund geloggt („Keine XRechnung für Bestellung …“). Käuferreferenz (BT-10) ist die
   angegebene Bestellnummer/Leitweg-ID, sonst „Bestellung <Nr.>“.
-- **Datenbank:** Die neuen, optionalen Spalten (Firma, Rechnungsanschrift, Referenz) werden beim
-  Start automatisch in einer bestehenden `orders.db` ergänzt.
+- **Bezeichnung auf der Rechnung** (§ 14 Abs. 4 Nr. 5 UStG): Der Kategorie-Block kann
+  `data-invoice-prefix="Bagel"` tragen, ein Produkt `data-invoice-name="…"`. Aus „Cheddar“ wird so
+  auf Rechnung und XRechnung „Bagel Cheddar“; Formular, Mails und Matrix behalten den Bestellnamen.
+  Die Bezeichnung wird mit der Bestellung gespeichert.
+- **Ablage (§ 14b UStG):** Jede ausgestellte Rechnung wird beim Ausstellen Byte für Byte abgelegt
+  (`INVOICE_ARCHIVE_DIR`, Standard `server/instance/invoices/` im Docker-Volume): `RE-00057.pdf`,
+  ggf. `RE-00057.xml` und `RE-00057.json` mit den eingefrorenen Rechnungsdaten (Positionen, Sätze,
+  Beträge, Verkäufer- und Bankdaten). Abgelegte Rechnungen werden nie überschrieben; erneutes
+  Versenden und Storno verwenden immer die Ablage. Scheitert die Ablage, geht keine Rechnung raus.
+  Zusätzlich geht jede Rechnung als Bcc an `INVOICE_COPY_EMAIL` (sonst `STORE_NOTIFICATION_EMAIL`).
+  **Der Ordner muss mitgesichert werden; die 8 Jahre Aufbewahrung sichert die Mail-Kopie bzw. die
+  Buchhaltung, nicht die rotierende Server-Sicherung.**
+- **Ohne Steuernummer keine Rechnung:** Fehlt `SELLER_TAX_NUMBER`/`SELLER_VAT_ID` (oder ist
+  ungültig), meldet der Start einen Fehler im Log. Bestätigungen gehen dann ohne Rechnung raus
+  („Die Rechnung schicken wir dir in einer separaten E-Mail“), Don bekommt in Matrix
+  „Rechnung nicht versendet: Steuernummer fehlt“. Sobald die Nummer in `.env` steht und der
+  Dienst neu gestartet ist, schickt „rechnung 57“ im Raum die Rechnung.
+- **Storno (§ 14c UStG):** „storno 57“ im Raum storniert eine bestätigte Bestellung. War schon eine
+  Rechnung ausgestellt, entsteht aus der abgelegten Rechnung eine Stornorechnung `ST-00057` (alle
+  Beträge mit Minuszeichen, Verweis „Storno zu Rechnung RE-00057 vom …“; XRechnung mit TypeCode 381
+  und Rechnungsbezug BT-25), wird abgelegt und dem Kunden mit Kopie geschickt. Eine geänderte
+  Leistung (anderer Termin) also: stornieren und neu bestellen lassen.
+- **Kontoinhaber:** `SELLER_ACCOUNT_HOLDER` muss genau dem Namen bei der Bank entsprechen
+  (Empfängerüberprüfung bei Überweisungen seit 9.10.2025); er steht in der PDF und als
+  Kontoname (BT-85) in der XRechnung. Ohne Angabe steht dort der Rechnungsname.
+- **Schriften:** Namen und Anschriften in Kyrillisch, Griechisch u. a. setzt die PDF mit Noto Sans,
+  Chinesisch/Japanisch/Koreanisch mit den Asienschriften von reportlab. Zeichen ohne Schrift (Emoji,
+  Arabisch, Hebräisch) erscheinen als „?“, und Don bekommt dazu einen Hinweis in Matrix.
+- **Datenbank:** Die neuen, optionalen Spalten (Firma, Rechnungsanschrift, Referenz, vorgemerkte
+  Entscheidung, Stornodatum) werden beim Start automatisch in einer bestehenden `orders.db` ergänzt.
 - **Prüfung:** `KOSIT_HOME=/pfad/zum/kosit python -m pytest server/tests -q` prüft die erzeugte
   XML zusätzlich mit dem KoSIT-Validator (validator.jar + XRechnung-Konfiguration unter
   `configuration/`). Getestet mit Validator 1.6.3 und Konfiguration XRechnung 3.0.2 (2026-08-31).
@@ -154,7 +194,8 @@ Startet zwei Container: `web` (Website + API) und `matrix-bot` (Sync-Prozess), b
 - [x] Echten Matrix-Bot-Account (Access-Token, Raum-ID, Chef-ID) in `.env` eintragen (siehe oben).
 - [x] Echte SMTP-Zugangsdaten eintragen (Resend, Domain `raum5.tech` verifiziert — Testsetup, echte Geschäftsdomain folgt noch).
 - [x] `STORE_NOTIFICATION_EMAIL` setzen (Fallback, falls Matrix mal ausfällt).
-- [ ] `SELLER_VAT_ID` bzw. `SELLER_TAX_NUMBER`, `SELLER_IBAN`, `SELLER_BIC`, `SELLER_BANK` in `.env` eintragen (siehe „Rechnungen“); ohne Steuernummer zeigt die PDF einen Hinweis und es gibt keine XRechnung.
+- [ ] `SELLER_VAT_ID` bzw. `SELLER_TAX_NUMBER`, `SELLER_IBAN`, `SELLER_BIC`, `SELLER_BANK`, `SELLER_ACCOUNT_HOLDER` in `.env` eintragen (siehe „Rechnungen“); ohne Steuernummer werden keine Rechnungen verschickt.
+- [ ] `INVOICE_COPY_EMAIL` (Buchhaltungspostfach) setzen und `server/instance/invoices/` in die Sicherung aufnehmen.
 - [ ] Steuersätze in `data/business.yaml` (`invoice.vat_rates`) und die Angabe „inkl. USt.“ in den AGB steuerlich prüfen lassen.
 - [x] `agb.html` und `impressum.html` (im Repo-Root) fertig formuliert, ohne Platzhalter (anwaltliche Durchsicht empfehlenswert).
 - [ ] Hosting-Ziel festlegen (Server/VPS mit Docker, Domain, HTTPS/Reverse-Proxy — hier noch nicht enthalten).
