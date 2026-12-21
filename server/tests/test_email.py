@@ -80,7 +80,7 @@ def test_sender_name_defaults_to_business(sent, monkeypatch):
 LONG = SimpleNamespace(id=1234, customer_name="Anna", email="events@example.test", phone="", method="Lieferung",
                        pickup_date="2027-02-03", pickup_time="09:30", total_estimate=2523.5, delivery_fee=50.0,
                        address="Sophienblatt 20, 24114 Kiel", message="",
-                       items=lambda: [{"name": "Cheddar", "qty": 200, "unit_price": 8.0},
+                       items=lambda: [{"name": "Sucuk", "qty": 200, "unit_price": 8.0},
                                       {"name": "Fritz-Kola", "qty": 247, "unit_price": 3.5}])
 
 
@@ -98,7 +98,7 @@ def test_mails_use_german_amounts_and_dates(sent):
         assert "2.523,50 €" in body and "03.02.2027" in body, body
         assert "2523.50" not in body and "2027-02-03" not in body
     assert "Lieferung am 03.02.2027 um 09:30 Uhr" in _body(sent[0][2])
-    assert "- 200x Cheddar: 1.600,00 €" in _body(sent[1][2])
+    assert "- 200x Sucuk: 1.600,00 €" in _body(sent[1][2])
 
 
 def test_invoice_copy_is_bcc_only(sent):

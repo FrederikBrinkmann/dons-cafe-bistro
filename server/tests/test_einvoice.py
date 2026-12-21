@@ -72,7 +72,7 @@ def test_original_invoice_totals():
 
 def test_gross_prices_keep_the_ordered_total():
     lines, bases, taxes = einvoice.compute_lines([
-        ("Cheddar", 7, 8.00, Decimal(7)), ("Lachs Avocado", 3, 8.50, Decimal(7)),
+        ("Sucuk", 7, 8.00, Decimal(7)), ("Lachs Avocado", 3, 8.50, Decimal(7)),
         ("Fritz Limo", 11, 3.50, Decimal(19)), ("Lieferpauschale", 1, 50, Decimal(7)),
     ], True)
     gross = {rate: bases[rate] + taxes[rate] for rate in bases}
@@ -145,7 +145,7 @@ def order_payload(**extra):
     payload = {
         "agb_accepted": True, "customer_name": "Erika Muster", "email": "einkauf@example.org",
         "method": "Abholung", "pickup_date": when, "pickup_time": "10:00",
-        "items": [{"name": "Cheddar", "qty": 7, "unit_price": 8.0},
+        "items": [{"name": "Sucuk", "qty": 7, "unit_price": 8.0},
                   {"name": "Fritz-Kola", "qty": 11, "unit_price": 3.5}],
         "total_estimate": 94.5,
     }
@@ -186,7 +186,7 @@ def test_private_order_has_pdf_only(app):
 
 
 def test_price_on_request_has_no_xrechnung(app):
-    items = [{"name": "Cheddar", "qty": 8, "unit_price": 8.0}, {"name": "Kuchen", "qty": 2, "unit_price": None}]
+    items = [{"name": "Sucuk", "qty": 8, "unit_price": 8.0}, {"name": "Kuchen", "qty": 2, "unit_price": None}]
     response = app.test_client().post("/api/orders", json=order_payload(**BILLING))
     with app.app_context():
         order = db.session.get(Order, response.get_json()["order_id"])
@@ -217,7 +217,7 @@ def test_existing_database_gets_new_columns(tmp_path):
         connection.execute(
             "INSERT INTO orders (created_at, customer_name, email, method, pickup_date, items_json, delivery_fee, "
             "total_estimate, agb_accepted, lang, status) VALUES ('2026-12-01 10:00:00', 'Alt', 'a@example.org', "
-            "'Abholung', '2026-12-05', ?, 0, 80, 1, 'de', 'neu')", (json.dumps([{"name": "Cheddar", "qty": 10,
+            "'Abholung', '2026-12-05', ?, 0, 80, 1, 'de', 'neu')", (json.dumps([{"name": "Sucuk", "qty": 10,
                                                                                "unit_price": 8.0}]),))
 
     class FileDb(TestConfig):

@@ -27,14 +27,14 @@ def test_price_list_covers_whole_form(app):
         prices = orders.price_list()
     html = (TestConfig.SITE_DIR / "index.html").read_text(encoding="utf-8")
     assert len(prices) == html.count(' data-price="') > 20
-    assert prices["Cheddar"] == 8.0
+    assert prices["Sucuk"] == 8.0
 
 
 def test_manipulated_prices_are_rejected(app):
-    cheap = [{"name": "Cheddar", "qty": 100, "unit_price": 0.01}]
+    cheap = [{"name": "Sucuk", "qty": 100, "unit_price": 0.01}]
     assert post(app, items=cheap, total_estimate=1.0).status_code == 400
     assert post(app, items=cheap, total_estimate="NaN").status_code == 400
-    assert post(app, items=[{"name": "Cheddar", "qty": 1, "unit_price": 99}], total_estimate=99).status_code == 400
+    assert post(app, items=[{"name": "Sucuk", "qty": 1, "unit_price": 99}], total_estimate=99).status_code == 400
     assert post(app, items=[{"name": "Gratis", "qty": 1, "unit_price": None}], total_estimate=0).status_code == 400
 
 
