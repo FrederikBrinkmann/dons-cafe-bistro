@@ -806,7 +806,8 @@
   document.querySelectorAll('input[name="method"]').forEach(function(r){r.addEventListener('change',function(){setMethod(this.value);});});
 
   var minDate=new Date(Date.now()+48*3600*1000);
-  document.getElementById('iDate').min=minDate.toISOString().slice(0,10);
+  var pad=function(n){return String(n).padStart(2,'0');};
+  document.getElementById('iDate').min=minDate.getFullYear()+'-'+pad(minDate.getMonth()+1)+'-'+pad(minDate.getDate());
 
   function render(scroll){
     panels.forEach(function(p){p.classList.toggle('active',p.getAttribute('data-panel')===String(step));});
@@ -826,6 +827,7 @@
     if(s===1){var c=collect();if(c.items.length===0){showHint(t('Bitte wähle mindestens ein Produkt aus.','Please select at least one product.'));return false;}
       if(c.subtotal>0&&c.subtotal<MIN_ORDER){showHint(t('Mindestbestellwert 50 € (Waren) – bitte lege noch etwas dazu.','Minimum order €50 (goods) – please add a bit more.'));return false;}return true;}
     if(s===2){if(!document.getElementById('iDate').value){markInvalid('iDate');showHint(t('Bitte ein Wunschdatum wählen.','Please choose a date.'));return false;}
+      if(new Date(document.getElementById('iDate').value+'T'+(document.getElementById('iTime').value||'23:59'))<new Date(Date.now()+48*3600*1000)){markInvalid('iDate');showHint(t('Bitte mindestens 48 Stunden im Voraus bestellen.','Please order at least 48 hours in advance.'));return false;}
       if(method==='Lieferung'&&!document.getElementById('iAddr').value){markInvalid('iAddr');showHint(t('Bitte Lieferadresse angeben.','Please enter a delivery address.'));return false;}return true;}
     return true;
   }

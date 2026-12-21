@@ -84,7 +84,7 @@ def test_datenschutz_has_key_sections(client):
         "Deine Rechte",
         "Widerspruchsrecht nach Art. 21 DSGVO",
         "Unabhängiges Landeszentrum für Datenschutz Schleswig-Holstein",
-        "Stand: 20. Dezember 2026",
+        "Stand: 21. Dezember 2026",
     ):
         assert heading in html, heading
 

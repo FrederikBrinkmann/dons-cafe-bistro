@@ -15,14 +15,15 @@ log = logging.getLogger(__name__)
 
 
 def _send(subject: str, recipients: list[str], body: str,
-          attachments: list[tuple[str, bytes, str]] | None = None) -> None:
+          attachments: list[tuple[str, bytes, str]] | None = None) -> bool:
+    """True, wenn der Mailserver die Nachricht angenommen hat."""
     cfg = current_app.config
     if not cfg.get("SMTP_USER"):
         log.warning("SMTP_USER nicht gesetzt — E-Mail-Versand übersprungen: %s an %s", subject, recipients)
-        return
+        return False
     if not recipients or not any(recipients):
         log.warning("Kein Empfänger für E-Mail '%s' — Versand übersprungen.", subject)
-        return
+        return False
 
     # Spamfilter bewerten fehlende oder kaputte Kopfzeilen negativ: Date und Message-ID
     # sind Pflicht bzw. üblich, und im From darf nur der Anzeigename kodiert werden
@@ -48,8 +49,14 @@ def _send(subject: str, recipients: list[str], body: str,
                 server.starttls()
             server.login(cfg["SMTP_USER"], cfg["SMTP_PASSWORD"])
             server.sendmail(address, recipients, msg.as_string())
+        return True
     except (smtplib.SMTPException, OSError) as exc:
         log.error("E-Mail-Versand fehlgeschlagen ('%s' an %s): %s", subject, recipients, exc)
+        return False
+
+
+def _euro(value: float) -> str:
+    return f"{value:.2f} €".replace(".", ",")
 
 
 def _signature(business_name: str) -> str:
@@ -93,7 +100,7 @@ def send_store_notification_fallback(order, business_name: str) -> None:
 
 
 def send_customer_confirmation(order, business_name: str, pdf_bytes: bytes,
-                               xml_bytes: bytes | None = None) -> None:
+                               xml_bytes: bytes | None = None) -> bool:
     attachments = [(f"Rechnung-{order.id:05d}.pdf", pdf_bytes, "pdf")]
     if xml_bytes:
         attachments.append((f"Rechnung-{order.id:05d}-XRechnung.xml", xml_bytes, "xml"))
@@ -110,7 +117,7 @@ def send_customer_confirmation(order, business_name: str, pdf_bytes: bytes,
            if xml_bytes else "Zahlung erfolgt bei Abholung bzw. Lieferung.\n\n")
         + f"Bis bald,\n{_signature(business_name)}"
     )
-    _send(
+    return _send(
         f"Bestellbestätigung #{order.id} — {business_name}",
         [order.email],
         body,
@@ -118,7 +125,29 @@ def send_customer_confirmation(order, business_name: str, pdf_bytes: bytes,
     )
 
 
-def send_customer_rejection(order, business_name: str) -> None:
+def send_customer_receipt(order, business_name: str) -> bool:
+    """Eingangsbestätigung direkt nach dem Absenden (§ 312i BGB), noch keine Annahme."""
+    lines = [
+        f"Hallo {order.customer_name},", "",
+        f"deine Bestellung #{order.id} ist bei uns eingegangen. Don prüft sie und meldet sich per E-Mail.",
+        "Diese Nachricht ist noch keine Annahme der Bestellung.", "",
+        f"{order.method} am {'.'.join(reversed(order.pickup_date.split('-')))}"
+        + (f" um {order.pickup_time} Uhr" if order.pickup_time else ""),
+    ]
+    if order.address:
+        lines.append(f"Lieferadresse: {order.address}")
+    lines.append("")
+    for item in order.items():
+        lines.append(f"- {item['qty']}x {item['name']}: {_euro(item['unit_price'] * item['qty'])}")
+    if order.delivery_fee:
+        lines.append(f"- Lieferpauschale: {_euro(order.delivery_fee)}")
+    lines += [f"Gesamt inkl. USt.: {_euro(order.total_estimate)}", "",
+              "Es gelten unsere AGB: https://donscafebistro.de/agb", "", _signature(business_name)]
+    return _send(f"Wir haben deine Bestellung #{order.id} erhalten — {business_name}", [order.email],
+                 "\n".join(lines))
+
+
+def send_customer_rejection(order, business_name: str) -> bool:
     body = (
         f"Hallo {order.customer_name},\n\n"
         f"leider können wir deine Bestellung #{order.id} bei {business_name} nicht wie angefragt "
@@ -126,4 +155,4 @@ def send_customer_rejection(order, business_name: str) -> None:
         f"Ruf uns gerne an, dann finden wir eine Alternative: {business_name}.\n\n"
         f"Es tut uns leid für die Umstände.\n\n{_signature(business_name)}"
     )
-    _send(f"Zu deiner Bestellung #{order.id} — {business_name}", [order.email], body)
+    return _send(f"Zu deiner Bestellung #{order.id} — {business_name}", [order.email], body)

@@ -34,6 +34,7 @@ class TestConfig(Config):
     SELLER_BIC = "COBADEFFXXX"
     SELLER_BANK = "Beispielbank"
     MATRIX_ROOM_ID = ""
+    ORDER_RATE_LIMIT = 0
 
 
 @pytest.fixture
@@ -143,7 +144,7 @@ def order_payload(**extra):
         "agb_accepted": True, "customer_name": "Erika Muster", "email": "einkauf@example.org",
         "method": "Abholung", "pickup_date": when, "pickup_time": "10:00",
         "items": [{"name": "Cheddar", "qty": 7, "unit_price": 8.0},
-                  {"name": "Fritz Limo", "qty": 11, "unit_price": 3.5}],
+                  {"name": "Fritz-Kola", "qty": 11, "unit_price": 3.5}],
         "total_estimate": 94.5,
     }
     payload.update(extra)
@@ -184,9 +185,10 @@ def test_private_order_has_pdf_only(app):
 
 def test_price_on_request_has_no_xrechnung(app):
     items = [{"name": "Cheddar", "qty": 8, "unit_price": 8.0}, {"name": "Kuchen", "qty": 2, "unit_price": None}]
-    response = app.test_client().post("/api/orders", json=order_payload(items=items, **BILLING))
+    response = app.test_client().post("/api/orders", json=order_payload(**BILLING))
     with app.app_context():
         order = db.session.get(Order, response.get_json()["order_id"])
+        order.items_json = json.dumps(items)
         assert invoice.generate_xrechnung(order) is None
         assert invoice.generate_invoice_pdf(order).startswith(b"%PDF")
 

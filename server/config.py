@@ -41,6 +41,9 @@ class Config:
     STORE_NOTIFICATION_EMAIL = os.getenv("STORE_NOTIFICATION_EMAIL", "")
 
     MIN_ORDER_AMOUNT = float(os.getenv("MIN_ORDER_AMOUNT", "50"))
+    DELIVERY_FEE = float(os.getenv("DELIVERY_FEE", "50"))
+    # Bestellungen je IP-Adresse und Webprozess innerhalb von 10 Minuten (0 = aus)
+    ORDER_RATE_LIMIT = int(os.getenv("ORDER_RATE_LIMIT", "5"))
     LEAD_TIME_HOURS = int(os.getenv("LEAD_TIME_HOURS", "48"))
 
     BUSINESS_DATA_FILE = SERVER_DIR / "data" / "business.yaml"
