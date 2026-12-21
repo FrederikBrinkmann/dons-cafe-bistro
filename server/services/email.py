@@ -6,6 +6,7 @@ import smtplib
 from email.mime.application import MIMEApplication
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from email.utils import formataddr, formatdate, make_msgid, parseaddr
 
 from flask import current_app
 
@@ -22,16 +23,8 @@ def _send(subject: str, recipients: list[str], body: str,
         log.warning("Kein Empfänger für E-Mail '%s' — Versand übersprungen.", subject)
         return
 
-    msg = MIMEMultipart()
-    msg["Subject"] = subject
-    msg["From"] = cfg["SMTP_FROM"]
-    msg["To"] = ", ".join(recipients)
-    msg.attach(MIMEText(body, "plain", "utf-8"))
-
-    for filename, content, subtype in attachments or []:
-        part = MIMEApplication(content, _subtype=subtype)
-        part.add_header("Content-Disposition", "attachment", filename=filename)
-        msg.attach(part)
+    msg = build_message(subject, recipients, body, attachments, cfg)
+    sender = parseaddr(cfg["SMTP_FROM"])[1] or cfg["SMTP_FROM"]
 
     server_cls = smtplib.SMTP_SSL if cfg["SMTP_PORT"] == 465 else smtplib.SMTP
     try:
@@ -39,9 +32,34 @@ def _send(subject: str, recipients: list[str], body: str,
             if server_cls is smtplib.SMTP and cfg.get("SMTP_USE_TLS", True):
                 server.starttls()
             server.login(cfg["SMTP_USER"], cfg["SMTP_PASSWORD"])
-            server.sendmail(cfg["SMTP_FROM"], recipients, msg.as_string())
+            server.sendmail(sender, recipients, msg.as_string())
     except (smtplib.SMTPException, OSError) as exc:
         log.error("E-Mail-Versand fehlgeschlagen ('%s' an %s): %s", subject, recipients, exc)
+
+
+def build_message(subject: str, recipients: list[str], body: str,
+                  attachments: list[tuple[str, bytes, str]] | None, cfg) -> MIMEMultipart:
+    """Baut die Mail mit den Kopfzeilen, die Spamfilter (v. a. GMX/Web.de/Gmail)
+    erwarten: Date, Message-ID der eigenen Domain und ein Absender mit Namen."""
+    name, addr = parseaddr(cfg["SMTP_FROM"])
+    addr = addr or cfg["SMTP_FROM"]
+    name = name or cfg.get("BUSINESS_NAME") or "Don's Café & Bistro"
+    domain = addr.rsplit("@", 1)[-1] if "@" in addr else None
+
+    msg = MIMEMultipart()
+    msg["Subject"] = subject
+    msg["From"] = formataddr((name, addr))
+    msg["To"] = ", ".join(recipients)
+    msg["Reply-To"] = addr
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=domain)
+    msg.attach(MIMEText(body, "plain", "utf-8"))
+
+    for filename, content, subtype in attachments or []:
+        part = MIMEApplication(content, _subtype=subtype)
+        part.add_header("Content-Disposition", "attachment", filename=filename)
+        msg.attach(part)
+    return msg
 
 
 def send_store_notification_fallback(order, business_name: str) -> None:
@@ -100,11 +118,13 @@ def send_customer_confirmation(order, business_name: str, pdf_bytes: bytes,
 
 
 def send_customer_rejection(order, business_name: str) -> None:
+    phone = current_app.config.get("SELLER_PHONE", "")
     body = (
         f"Hallo {order.customer_name},\n\n"
         f"leider können wir deine Bestellung #{order.id} bei {business_name} nicht wie angefragt "
         "annehmen (z. B. wegen Verfügbarkeit oder Terminüberschneidung).\n\n"
-        f"Ruf uns gerne an, dann finden wir eine Alternative: {business_name}.\n\n"
-        "Es tut uns leid für die Umstände."
+        + (f"Ruf uns gerne an, dann finden wir eine Alternative: {phone}.\n\n" if phone
+           else "Melde dich gerne bei uns, dann finden wir eine Alternative.\n\n")
+        + "Es tut uns leid für die Umstände."
     )
     _send(f"Zu deiner Bestellung #{order.id} — {business_name}", [order.email], body)
