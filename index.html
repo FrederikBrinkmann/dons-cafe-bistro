@@ -146,6 +146,7 @@
   .p-name{font-weight:800;font-size:1rem;color:var(--ink);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .p-desc{font-size:.82rem;color:var(--muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis}
   .p-right{display:flex;align-items:center;gap:12px;flex-shrink:0}
+  .biz{margin:4px 0 14px}.biz summary{cursor:pointer;font-weight:700;color:var(--green);padding:6px 0}.biz[open] summary{margin-bottom:6px}
   .p-price{color:var(--green);font-weight:800;font-size:.95rem;white-space:nowrap;min-width:58px;text-align:right}
   .qty{display:flex;align-items:center;border:1px solid var(--line);border-radius:999px;overflow:hidden}
   .qty button{width:38px;height:38px;border:none;background:#f0ecdf;color:var(--green);font-size:1.2rem;font-weight:700;cursor:pointer;transition:.2s;line-height:1}
@@ -486,6 +487,17 @@
             <div class="field"><label data-de="Telefon" data-en="Phone">Telefon</label><input type="tel" name="Telefon" id="iPhone"></div>
           </div>
           <div class="field"><label data-de="E-Mail" data-en="Email">E-Mail</label><input type="email" name="_replyto" id="iEmail" required></div>
+          <details class="biz" id="bizBox">
+            <summary data-de="Rechnung an eine Firma (mit E-Rechnung)" data-en="Invoice to a company (with e-invoice)">Rechnung an eine Firma (mit E-Rechnung)</summary>
+            <p class="sub" data-de="Optional für Geschäftskunden: Du bekommst die Rechnung zusätzlich als XRechnung (XML) und zahlst per Überweisung." data-en="Optional for business customers: you also receive the invoice as an XRechnung (XML) and pay by bank transfer.">Optional für Geschäftskunden: Du bekommst die Rechnung zusätzlich als XRechnung (XML) und zahlst per Überweisung.</p>
+            <div class="field"><label for="iCompany" data-de="Firma" data-en="Company">Firma</label><input type="text" id="iCompany" maxlength="200" autocomplete="organization"></div>
+            <div class="field"><label for="iBStreet" data-de="Straße und Hausnummer" data-en="Street and number">Straße und Hausnummer</label><input type="text" id="iBStreet" maxlength="200" autocomplete="address-line1"></div>
+            <div class="form-row">
+              <div class="field"><label for="iBZip" data-de="PLZ" data-en="Postcode">PLZ</label><input type="text" id="iBZip" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" autocomplete="postal-code"></div>
+              <div class="field"><label for="iBCity" data-de="Ort" data-en="City">Ort</label><input type="text" id="iBCity" maxlength="100" autocomplete="address-level2"></div>
+            </div>
+            <div class="field"><label for="iBRef" data-de="Bestellnummer oder Leitweg-ID (optional)" data-en="Purchase order no. or Leitweg-ID (optional)">Bestellnummer oder Leitweg-ID (optional)</label><input type="text" id="iBRef" maxlength="100"></div>
+          </details>
           <div class="field"><label data-de="Nachricht / Wünsche" data-en="Message / wishes">Nachricht / Wünsche</label><textarea name="Nachricht" id="iMsg" data-de-ph="Allergien, vegane Anteile, Anlass …" data-en-ph="Allergies, vegan share, occasion …" placeholder="Allergien, vegane Anteile, Anlass …"></textarea></div>
           <div class="review">
             <h5 data-de="Deine Bestellung" data-en="Your order">Deine Bestellung</h5>
@@ -719,6 +731,13 @@
     if(!document.getElementById('iName').value){markInvalid('iName');ok=false;}
     var em=document.getElementById('iEmail');if(!em.value||!em.checkValidity()){markInvalid('iEmail');ok=false;}
     if(!agbBox.checked){agbLabel.classList.add('invalid');ok=false;}
+    var biz=['iCompany','iBStreet','iBZip','iBCity'].map(function(id){return document.getElementById(id);});
+    var bizAny=biz.some(function(f){return f.value.trim();});
+    if(bizAny){biz.forEach(function(f){if(!f.value.trim()||!f.checkValidity()){markInvalid(f.id);ok=false;}});}
+    if(!ok&&agbBox.checked&&bizAny&&document.getElementById('iName').value&&em.value&&em.checkValidity()){
+      showHint(t('Bitte Firma, Straße, PLZ (5 Ziffern) und Ort der Rechnungsanschrift vollständig angeben.','Please complete company, street, postcode (5 digits) and city of the billing address.'));
+      return;
+    }
     if(!ok){
       showHint(agbBox.checked?t('Bitte Name und eine gültige E-Mail angeben.','Please enter your name and a valid email.'):t('Bitte akzeptiere die AGB, um die Bestellung verbindlich abzusenden.','Please accept the terms & conditions to submit your order.'));
       return;
@@ -737,6 +756,11 @@
       delivery_fee:c.delivery,
       total_estimate:c.total,
       agb_accepted:true,
+      company:document.getElementById('iCompany').value,
+      billing_street:document.getElementById('iBStreet').value,
+      billing_postcode:document.getElementById('iBZip').value,
+      billing_city:document.getElementById('iBCity').value,
+      buyer_reference:document.getElementById('iBRef').value,
       lang:lang
     };
 

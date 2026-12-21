@@ -6,6 +6,7 @@ nur `current_app` für Config/Logging.
 """
 import json
 import logging
+import re
 from datetime import datetime, timedelta
 
 from flask import current_app
@@ -84,6 +85,8 @@ def validate_and_normalize(data: dict) -> dict:
     if when < datetime.now() + timedelta(hours=lead_hours):
         raise ValidationError(f"Bitte mindestens {lead_hours} Stunden im Voraus bestellen.")
 
+    billing = _billing_fields(data)
+
     method = data.get("method") or "Abholung"
     address = (data.get("address") or "").strip() if method == "Lieferung" else ""
 
@@ -101,7 +104,31 @@ def validate_and_normalize(data: dict) -> dict:
         "total_estimate": float(data.get("total_estimate") or subtotal),
         "agb_accepted": True,
         "lang": data.get("lang") if data.get("lang") in ("de", "en") else "de",
+        **billing,
     }
+
+
+BILLING_LIMITS = {"company": 200, "billing_street": 200, "billing_postcode": 10,
+                  "billing_city": 100, "buyer_reference": 100}
+
+
+def _billing_fields(data: dict) -> dict:
+    """Optionale Rechnungsanschrift für Geschäftskunden (E-Rechnung).
+
+    Entweder alle Adressfelder samt Firma oder keines; eine halbe Anschrift
+    würde eine unvollständige Rechnung ergeben."""
+    values = {}
+    for key, limit in BILLING_LIMITS.items():
+        value = " ".join(str(data.get(key) or "").split())
+        if len(value) > limit:
+            raise ValidationError("Eine Angabe in der Rechnungsanschrift ist zu lang.")
+        values[key] = value
+    address = [values[key] for key in ("company", "billing_street", "billing_postcode", "billing_city")]
+    if any(address) and not all(address):
+        raise ValidationError("Bitte Firma, Straße, PLZ und Ort der Rechnungsanschrift vollständig angeben.")
+    if values["billing_postcode"] and not re.fullmatch(r"[0-9]{5}", values["billing_postcode"]):
+        raise ValidationError("Bitte eine fünfstellige PLZ für die Rechnungsanschrift angeben.")
+    return values
 
 
 def create_order(data: dict) -> Order:
@@ -124,6 +151,11 @@ def create_order(data: dict) -> Order:
         total_estimate=clean["total_estimate"],
         agb_accepted=clean["agb_accepted"],
         lang=clean["lang"],
+        company=clean["company"] or None,
+        billing_street=clean["billing_street"] or None,
+        billing_postcode=clean["billing_postcode"] or None,
+        billing_city=clean["billing_city"] or None,
+        buyer_reference=clean["buyer_reference"] or None,
         status="neu",
     )
     db.session.add(order)
@@ -167,7 +199,8 @@ async def confirm_order(order: Order, matrix_client=None) -> bool:
     business_name = _business_name()
     try:
         pdf_bytes = invoice_service.generate_invoice_pdf(order)
-        email_service.send_customer_confirmation(order, business_name, pdf_bytes)
+        xml_bytes = invoice_service.generate_xrechnung(order)
+        email_service.send_customer_confirmation(order, business_name, pdf_bytes, xml_bytes)
     except Exception:
         log.exception("Rechnungsversand für Bestellung #%s fehlgeschlagen.", order.id)
 

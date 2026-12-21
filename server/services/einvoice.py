@@ -1,0 +1,397 @@
+"""Rechnungsdaten (§ 14 UStG) und E-Rechnung im Format XRechnung 3.0 (UN/CEFACT CII).
+
+Eine Stelle rechnet Netto, Umsatzsteuer und Brutto je Steuersatz aus; die PDF-Rechnung
+(services/invoice.py) und die XRechnung verwenden dieselben Zahlen. Keine
+Flask-Request-Abhängigkeit: Einstellungen kommen über `seller_settings()` aus der
+App-Konfiguration, damit auch matrix_worker.py die Rechnung erzeugen kann.
+
+Grenzen (bewusst): nur Euro, nur Steuerkategorie S (7 %/19 %), keine Rabatte,
+keine Gutschriften. Die steuerliche Zuordnung (Satz je Produkt, Lieferpauschale)
+steht in data/business.yaml und muss steuerlich geprüft werden.
+"""
+from __future__ import annotations
+
+import re
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal
+
+CENT = Decimal("0.01")
+
+NS = {
+    "rsm": "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100",
+    "ram": "urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100",
+    "udt": "urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100",
+    "qdt": "urn:un:unece:uncefact:data:standard:QualifiedDataType:100",
+}
+for _prefix, _uri in NS.items():
+    ET.register_namespace(_prefix, _uri)
+
+ALLOWED_RATES = {Decimal("7"), Decimal("19")}
+VAT_ID = re.compile(r"DE[0-9]{9}")
+# Steuernummer: 10 bis 13 Ziffern, Schrägstriche/Leerzeichen erlaubt (z. B. "19 123 45678").
+TAX_NUMBER = re.compile(r"[0-9][0-9 /]{8,16}[0-9]")
+EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+POSTCODE_DE = re.compile(r"[0-9]{5}")
+
+
+class InvoiceDataError(Exception):
+    """Für diese Bestellung kann keine (vollständige) Rechnung erstellt werden."""
+
+
+def money(value) -> Decimal:
+    return Decimal(str(value)).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def _iban_ok(iban: str) -> bool:
+    if not re.fullmatch(r"[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}", iban):
+        return False
+    digits = "".join(str(int(c, 36)) for c in iban[4:] + iban[:4])
+    return int(digits) % 97 == 1
+
+
+@dataclass
+class Seller:
+    name: str
+    owner: str
+    street: str
+    postcode: str
+    city: str
+    country: str
+    email: str
+    phone: str
+    vat_id: str = ""
+    tax_number: str = ""
+    iban: str = ""
+    bic: str = ""
+    bank: str = ""
+    payment_days: int = 14
+
+    def problems(self) -> list[str]:
+        """Was für eine XRechnung fehlt oder offensichtlich falsch ist."""
+        found = []
+        for key, label in (("name", "Name"), ("street", "Straße"), ("postcode", "PLZ"), ("city", "Ort"),
+                           ("phone", "Telefon"), ("owner", "Ansprechpartner")):
+            if not getattr(self, key).strip():
+                found.append(f"Verkäufer: {label} fehlt")
+        if not EMAIL.fullmatch(self.email or ""):
+            found.append("Verkäufer: E-Mail fehlt oder ist ungültig (SELLER_EMAIL/SMTP_FROM)")
+        if self.vat_id and not VAT_ID.fullmatch(self.vat_id):
+            found.append("SELLER_VAT_ID ist keine deutsche USt-IdNr. (DE + 9 Ziffern)")
+        if self.tax_number and not TAX_NUMBER.fullmatch(self.tax_number):
+            found.append("SELLER_TAX_NUMBER ist keine Steuernummer (10 bis 13 Ziffern)")
+        if not (self.vat_id and VAT_ID.fullmatch(self.vat_id)) and not (
+                self.tax_number and TAX_NUMBER.fullmatch(self.tax_number)):
+            found.append("Verkäufer: USt-IdNr. (SELLER_VAT_ID) oder Steuernummer (SELLER_TAX_NUMBER) fehlt")
+        if self.iban and not _iban_ok(self.iban):
+            found.append("SELLER_IBAN ist ungültig")
+        return found
+
+
+@dataclass
+class Buyer:
+    name: str
+    street: str
+    postcode: str
+    city: str
+    country: str
+    email: str
+    contact: str = ""
+    reference: str = ""
+
+
+@dataclass
+class Line:
+    name: str
+    quantity: int
+    rate: Decimal
+    net_unit: Decimal       # Netto-Einzelpreis (bis 4 Nachkommastellen)
+    net: Decimal            # Netto-Positionsbetrag
+    gross: Decimal          # Brutto-Positionsbetrag (nur Anzeige)
+
+
+@dataclass
+class InvoiceData:
+    number: str
+    issue_date: date
+    delivery_date: date
+    seller: Seller
+    buyer: Buyer | None
+    lines: list[Line]
+    prices_include_vat: bool
+    bases: dict = field(default_factory=dict)   # Satz -> Netto
+    taxes: dict = field(default_factory=dict)   # Satz -> USt.
+    bank_transfer: bool = False
+
+    @property
+    def net_total(self) -> Decimal:
+        return sum(self.bases.values(), Decimal(0))
+
+    @property
+    def tax_total(self) -> Decimal:
+        return sum(self.taxes.values(), Decimal(0))
+
+    @property
+    def gross_total(self) -> Decimal:
+        return self.net_total + self.tax_total
+
+    @property
+    def due_date(self) -> date:
+        return self.issue_date + timedelta(days=self.seller.payment_days)
+
+    @property
+    def payment_terms(self) -> str:
+        if self.bank_transfer:
+            return f"Zahlbar innerhalb von {self.seller.payment_days} Tagen nach Rechnungserhalt ohne Abzug."
+        return "Zahlung erfolgt bei Abholung bzw. Lieferung."
+
+
+def _rate(value) -> Decimal:
+    rate = Decimal(str(value))
+    if rate not in ALLOWED_RATES:
+        raise InvoiceDataError(f"Steuersatz {value} % wird nicht unterstützt (nur 7 % oder 19 %).")
+    return rate
+
+
+def rate_for(name: str, vat_rates: dict) -> Decimal:
+    items = (vat_rates or {}).get("items") or {}
+    return _rate(items.get(name, (vat_rates or {}).get("default", "7")))
+
+
+def compute_lines(raw_lines, prices_include_vat: bool):
+    """raw_lines: [(name, qty, unit_price, rate)]. Gibt (lines, bases, taxes) zurück.
+
+    Nettopreise: USt. = Netto je Satz × Satz.
+    Bruttopreise (Endkundenpreise auf der Website): Der Brutto-Endbetrag bleibt exakt
+    der bestellte Betrag; die USt. je Satz wird herausgerechnet, die Netto-Positionen
+    werden so verteilt, dass ihre Summe genau die Netto-Bemessungsgrundlage ergibt.
+    """
+    lines: list[Line] = []
+    for name, qty, unit, rate in raw_lines:
+        unit = money(unit)
+        if qty <= 0 or unit <= 0:
+            raise InvoiceDataError(f"Position „{name}“ hat keine gültige Menge oder keinen Preis.")
+        amount = (unit * qty).quantize(CENT)
+        if prices_include_vat:
+            net_unit = (unit * 100 / (100 + rate)).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+            net = (amount * 100 / (100 + rate)).quantize(CENT, rounding=ROUND_HALF_UP)
+            lines.append(Line(name, qty, rate, net_unit, net, amount))
+        else:
+            gross = (amount * (100 + rate) / 100).quantize(CENT, rounding=ROUND_HALF_UP)
+            lines.append(Line(name, qty, rate, unit, amount, gross))
+
+    bases, taxes = {}, {}
+    for rate in sorted({line.rate for line in lines}):
+        group = [line for line in lines if line.rate == rate]
+        if prices_include_vat:
+            gross = sum((line.gross for line in group), Decimal(0))
+            tax = (gross * rate / (100 + rate)).quantize(CENT, rounding=ROUND_HALF_UP)
+            base = gross - tax
+            # Rundungsrest der Positionen auf die größte Position dieses Satzes legen.
+            rest = base - sum((line.net for line in group), Decimal(0))
+            if rest:
+                max(group, key=lambda line: line.net).net += rest
+        else:
+            base = sum((line.net for line in group), Decimal(0))
+            tax = (base * rate / 100).quantize(CENT, rounding=ROUND_HALF_UP)
+        bases[rate], taxes[rate] = base, tax
+    return lines, bases, taxes
+
+
+def _clean_tax_number(value: str) -> str:
+    return " ".join((value or "").split())
+
+
+def seller_settings(config: dict, business: dict) -> Seller:
+    inv = business.get("invoice") or {}
+    return Seller(
+        name=str(config.get("SELLER_LEGAL_NAME") or inv.get("legal_name") or business.get("name") or ""),
+        owner=str(inv.get("owner") or ""),
+        street=str(inv.get("street") or ""),
+        postcode=str(inv.get("postcode") or ""),
+        city=str(inv.get("city") or ""),
+        country=str(inv.get("country") or "DE"),
+        email=str(config.get("SELLER_EMAIL") or config.get("SMTP_FROM") or ""),
+        phone=str(config.get("SELLER_PHONE") or business.get("phone") or ""),
+        vat_id=(config.get("SELLER_VAT_ID") or "").replace(" ", "").upper(),
+        tax_number=_clean_tax_number(config.get("SELLER_TAX_NUMBER") or ""),
+        iban=(config.get("SELLER_IBAN") or "").replace(" ", "").upper(),
+        bic=(config.get("SELLER_BIC") or "").replace(" ", "").upper(),
+        bank=str(config.get("SELLER_BANK") or ""),
+        payment_days=int(inv.get("payment_days") or 14),
+    )
+
+
+def order_buyer(order) -> Buyer | None:
+    """Rechnungsempfänger für eine E-Rechnung: nur mit Firma und vollständiger Anschrift."""
+    company = (getattr(order, "company", None) or "").strip()
+    street = (getattr(order, "billing_street", None) or "").strip()
+    postcode = (getattr(order, "billing_postcode", None) or "").strip()
+    city = (getattr(order, "billing_city", None) or "").strip()
+    if not (company and street and postcode and city):
+        return None
+    return Buyer(
+        name=company, street=street, postcode=postcode, city=city, country="DE",
+        email=order.email, contact=order.customer_name,
+        reference=(getattr(order, "buyer_reference", None) or "").strip() or f"Bestellung {order.id}",
+    )
+
+
+def invoice_number(order) -> str:
+    return f"RE-{order.id:05d}"
+
+
+def order_invoice_data(order, config: dict, business: dict) -> InvoiceData:
+    inv = business.get("invoice") or {}
+    vat_rates = inv.get("vat_rates") or {}
+    prices_include_vat = bool(inv.get("prices_include_vat", True))
+    raw = []
+    for item in order.items():
+        if item.get("unit_price") is None:
+            raise InvoiceDataError(f"Position „{item['name']}“ hat noch keinen Preis (auf Anfrage).")
+        raw.append((item["name"], int(item["qty"]), item["unit_price"], rate_for(item["name"], vat_rates)))
+    if order.delivery_fee:
+        raw.append(("Lieferpauschale", 1, order.delivery_fee, _rate(vat_rates.get("delivery", "7"))))
+    lines, bases, taxes = compute_lines(raw, prices_include_vat)
+    issued = (order.confirmed_at or order.created_at or datetime.utcnow()).date()
+    buyer = order_buyer(order)
+    seller = seller_settings(config, business)
+    return InvoiceData(
+        number=invoice_number(order), issue_date=issued,
+        delivery_date=datetime.strptime(order.pickup_date, "%Y-%m-%d").date(),
+        seller=seller, buyer=buyer, lines=lines, prices_include_vat=prices_include_vat,
+        bases=bases, taxes=taxes, bank_transfer=bool(buyer and seller.iban),
+    )
+
+
+def xrechnung_problems(data: InvoiceData) -> list[str]:
+    found = list(data.seller.problems())
+    if data.buyer is None:
+        found.append("Käufer: Firma und Rechnungsanschrift fehlen (nur für Geschäftskunden)")
+    else:
+        if not EMAIL.fullmatch(data.buyer.email or ""):
+            found.append("Käufer: E-Mail ungültig")
+        if data.buyer.country == "DE" and not POSTCODE_DE.fullmatch(data.buyer.postcode):
+            found.append("Käufer: PLZ muss fünfstellig sein")
+    if not data.seller.iban:
+        found.append("SELLER_IBAN fehlt (Zahlung per Überweisung)")
+    return found
+
+
+# --- CII-XML -----------------------------------------------------------------
+
+def _el(parent, name, text=None, **attributes):
+    prefix, local = name.split(":")
+    node = ET.SubElement(parent, f"{{{NS[prefix]}}}{local}", {k: str(v) for k, v in attributes.items()})
+    if text is not None:
+        node.text = str(text)
+    return node
+
+
+def _date(parent, name, value: date):
+    node = _el(parent, name)
+    _el(node, "udt:DateTimeString", value.strftime("%Y%m%d"), format="102")
+
+
+def _address(parent, street, postcode, city, country):
+    address = _el(parent, "ram:PostalTradeAddress")
+    _el(address, "ram:PostcodeCode", postcode)
+    _el(address, "ram:LineOne", street)
+    _el(address, "ram:CityName", city)
+    _el(address, "ram:CountryID", country)
+
+
+def _rate_text(rate: Decimal) -> str:
+    return f"{rate:.2f}"
+
+
+def xrechnung_xml(data: InvoiceData) -> bytes:
+    """XRechnung 3.0 (CII). Wirft InvoiceDataError, wenn Pflichtangaben fehlen."""
+    problems = xrechnung_problems(data)
+    if problems:
+        raise InvoiceDataError("; ".join(problems))
+    seller, buyer = data.seller, data.buyer
+
+    root = ET.Element(f"{{{NS['rsm']}}}CrossIndustryInvoice")
+    context = _el(root, "rsm:ExchangedDocumentContext")
+    _el(_el(context, "ram:BusinessProcessSpecifiedDocumentContextParameter"), "ram:ID",
+        "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0")
+    _el(_el(context, "ram:GuidelineSpecifiedDocumentContextParameter"), "ram:ID",
+        "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0")
+
+    doc = _el(root, "rsm:ExchangedDocument")
+    _el(doc, "ram:ID", data.number)
+    _el(doc, "ram:TypeCode", "380")
+    _date(doc, "ram:IssueDateTime", data.issue_date)
+    if seller.owner:
+        _el(_el(doc, "ram:IncludedNote"), "ram:Content", f"Inhaber: {seller.owner}")
+
+    transaction = _el(root, "rsm:SupplyChainTradeTransaction")
+    for index, line in enumerate(data.lines, 1):
+        item = _el(transaction, "ram:IncludedSupplyChainTradeLineItem")
+        _el(_el(item, "ram:AssociatedDocumentLineDocument"), "ram:LineID", index)
+        _el(_el(item, "ram:SpecifiedTradeProduct"), "ram:Name", line.name)
+        agreement = _el(item, "ram:SpecifiedLineTradeAgreement")
+        _el(_el(agreement, "ram:NetPriceProductTradePrice"), "ram:ChargeAmount", line.net_unit)
+        _el(_el(item, "ram:SpecifiedLineTradeDelivery"), "ram:BilledQuantity", line.quantity, unitCode="H87")
+        settlement = _el(item, "ram:SpecifiedLineTradeSettlement")
+        tax = _el(settlement, "ram:ApplicableTradeTax")
+        _el(tax, "ram:TypeCode", "VAT")
+        _el(tax, "ram:CategoryCode", "S")
+        _el(tax, "ram:RateApplicablePercent", _rate_text(line.rate))
+        _el(_el(settlement, "ram:SpecifiedTradeSettlementLineMonetarySummation"), "ram:LineTotalAmount",
+            f"{line.net:.2f}")
+
+    agreement = _el(transaction, "ram:ApplicableHeaderTradeAgreement")
+    _el(agreement, "ram:BuyerReference", buyer.reference)
+    party = _el(agreement, "ram:SellerTradeParty")
+    if not seller.vat_id:
+        # BR-CO-26: ohne USt-IdNr. braucht der Verkäufer eine Kennung (BT-29).
+        _el(party, "ram:ID", seller.tax_number)
+    _el(party, "ram:Name", seller.name)
+    contact = _el(party, "ram:DefinedTradeContact")
+    _el(contact, "ram:PersonName", seller.owner)
+    _el(_el(contact, "ram:TelephoneUniversalCommunication"), "ram:CompleteNumber", seller.phone)
+    _el(_el(contact, "ram:EmailURIUniversalCommunication"), "ram:URIID", seller.email)
+    _address(party, seller.street, seller.postcode, seller.city, seller.country)
+    _el(_el(party, "ram:URIUniversalCommunication"), "ram:URIID", seller.email, schemeID="EM")
+    if seller.tax_number:
+        _el(_el(party, "ram:SpecifiedTaxRegistration"), "ram:ID", seller.tax_number, schemeID="FC")
+    if seller.vat_id:
+        _el(_el(party, "ram:SpecifiedTaxRegistration"), "ram:ID", seller.vat_id, schemeID="VA")
+    party = _el(agreement, "ram:BuyerTradeParty")
+    _el(party, "ram:Name", buyer.name)
+    if buyer.contact:
+        _el(_el(party, "ram:DefinedTradeContact"), "ram:PersonName", buyer.contact)
+    _address(party, buyer.street, buyer.postcode, buyer.city, buyer.country)
+    _el(_el(party, "ram:URIUniversalCommunication"), "ram:URIID", buyer.email, schemeID="EM")
+
+    delivery = _el(transaction, "ram:ApplicableHeaderTradeDelivery")
+    _date(_el(delivery, "ram:ActualDeliverySupplyChainEvent"), "ram:OccurrenceDateTime", data.delivery_date)
+
+    settlement = _el(transaction, "ram:ApplicableHeaderTradeSettlement")
+    _el(settlement, "ram:InvoiceCurrencyCode", "EUR")
+    means = _el(settlement, "ram:SpecifiedTradeSettlementPaymentMeans")
+    _el(means, "ram:TypeCode", "58")
+    account = _el(means, "ram:PayeePartyCreditorFinancialAccount")
+    _el(account, "ram:IBANID", seller.iban)
+    if seller.bic:
+        _el(_el(means, "ram:PayeeSpecifiedCreditorFinancialInstitution"), "ram:BICID", seller.bic)
+    for rate in sorted(data.bases):
+        tax = _el(settlement, "ram:ApplicableTradeTax")
+        _el(tax, "ram:CalculatedAmount", f"{data.taxes[rate]:.2f}")
+        _el(tax, "ram:TypeCode", "VAT")
+        _el(tax, "ram:BasisAmount", f"{data.bases[rate]:.2f}")
+        _el(tax, "ram:CategoryCode", "S")
+        _el(tax, "ram:RateApplicablePercent", _rate_text(rate))
+    terms = _el(settlement, "ram:SpecifiedTradePaymentTerms")
+    _el(terms, "ram:Description", data.payment_terms)
+    _date(terms, "ram:DueDateDateTime", data.due_date)
+    summary = _el(settlement, "ram:SpecifiedTradeSettlementHeaderMonetarySummation")
+    _el(summary, "ram:LineTotalAmount", f"{data.net_total:.2f}")
+    _el(summary, "ram:TaxBasisTotalAmount", f"{data.net_total:.2f}")
+    _el(summary, "ram:TaxTotalAmount", f"{data.tax_total:.2f}", currencyID="EUR")
+    _el(summary, "ram:GrandTotalAmount", f"{data.gross_total:.2f}")
+    _el(summary, "ram:DuePayableAmount", f"{data.gross_total:.2f}")
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
