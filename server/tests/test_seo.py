@@ -1,6 +1,7 @@
 """Auffindbarkeit: Metadaten, strukturierte Daten, robots.txt und sitemap.xml."""
 import json
 import re
+from html import unescape
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -46,3 +47,15 @@ def test_structured_data_matches_business_yaml(client):  # noqa: F811
     assert actual == expected
     for url in data["image"]:
         assert client.get(urlsplit(url).path).status_code == 200, url
+
+
+def test_search_terms_in_title_and_headings(client):  # noqa: F811
+    html = _home(client)
+    title = re.search(r"<title>(.*?)</title>", html).group(1)
+    h1 = re.search(r"<h1 .*?</h1>", html, re.S).group(0)
+    headings = " ".join(re.findall(r"<h2 .*?</h2>", html, re.S))
+    description = re.search(r'name="description" content="([^"]+)"', html).group(1)
+    assert "Bagels" in title and "Kiel" in title and len(unescape(title)) <= 60
+    assert "Bagels" in h1 and "Kiel" in h1
+    assert "Bagel-Catering in Kiel" in headings
+    assert len(unescape(description)) <= 160
