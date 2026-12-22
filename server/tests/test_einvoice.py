@@ -72,7 +72,7 @@ def test_original_invoice_totals():
 
 def test_gross_prices_keep_the_ordered_total():
     lines, bases, taxes = einvoice.compute_lines([
-        ("Sucuk", 7, 8.00, Decimal(7)), ("Lachs Avocado", 3, 8.50, Decimal(7)),
+        ("Sucuk", 7, 8.00, Decimal(7)), ("Lachs", 3, 8.50, Decimal(7)),
         ("Fritz Limo", 11, 3.50, Decimal(19)), ("Lieferpauschale", 1, 50, Decimal(7)),
     ], True)
     gross = {rate: bases[rate] + taxes[rate] for rate in bases}
