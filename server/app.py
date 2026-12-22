@@ -42,6 +42,37 @@ def _add_missing_columns() -> None:
         logging.getLogger(__name__).info("Spalte %s.%s ergänzt.", table.name, column.name)
 
 
+# Sicherheits-Header für jede Antwort. Die Seite lädt nur eigene Dateien; Inline-Skripte
+# und -Styles in den HTML-Seiten brauchen 'unsafe-inline'. Externe Links (Instagram,
+# Google Maps) sind normale Links und von der CSP nicht betroffen.
+CONTENT_SECURITY_POLICY = "; ".join([
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+])
+SECURITY_HEADERS = {
+    "Strict-Transport-Security": "max-age=31536000",
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+    "X-Frame-Options": "DENY",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+}
+
+
+def _add_security_headers(response):
+    for name, value in SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    return response
+
+
 def create_app(config_class: type = Config) -> Flask:
     logging.basicConfig(level=logging.INFO)
 
@@ -70,6 +101,7 @@ def create_app(config_class: type = Config) -> Flask:
 
     app.register_blueprint(site_bp)
     app.register_blueprint(api_bp)
+    app.after_request(_add_security_headers)
 
     with app.app_context():
         db.create_all()
