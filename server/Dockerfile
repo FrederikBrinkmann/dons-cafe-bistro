@@ -24,4 +24,5 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD ["python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/ready', timeout=4)"]
 
-CMD ["gunicorn", "server.app:create_app()", "-w", "2", "--preload", "-b", "0.0.0.0:8000"]
+# --no-control-socket: gunicorn >= 25 legt sonst ~/.gunicorn an; das Dateisystem ist read-only -> Fehler bei jedem Start
+CMD ["gunicorn", "server.app:create_app()", "-w", "2", "--preload", "-b", "0.0.0.0:8000", "--no-control-socket"]
