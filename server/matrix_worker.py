@@ -60,11 +60,16 @@ async def run_forever() -> None:
         client: AsyncClient = await matrix_chat.build_client()
         chef_user_id = matrix_chat.chef_user_id()
         order_room = matrix_chat.room_id()
+        if not chef_user_id:
+            # Ohne Chef-Eintrag könnte sonst jeder im Raum Bestellungen bestätigen,
+            # stornieren oder Rechnungen auslösen. Bestellungen kommen weiter an.
+            log.error("MATRIX_CHEF_USER_ID fehlt: Reaktionen und Befehle werden ignoriert, "
+                      "bis der Chef-Account in der Konfiguration steht.")
 
         async def on_reaction(room, event: ReactionEvent) -> None:
             if event.sender == client.user_id:
                 return  # eigene Reaktionen ignorieren
-            if chef_user_id and event.sender != chef_user_id:
+            if not chef_user_id or event.sender != chef_user_id:
                 log.info("Reaktion von %s ignoriert (nicht der konfigurierte Chef).", event.sender)
                 return
 
@@ -87,7 +92,7 @@ async def run_forever() -> None:
         async def on_message(room, event: RoomMessageText) -> None:
             if event.sender == client.user_id or room.room_id != order_room:
                 return
-            if chef_user_id and event.sender != chef_user_id:
+            if not chef_user_id or event.sender != chef_user_id:
                 return
             # Beim ersten Sync liefert der Server ältere Nachrichten mit: Befehle nur ab Start.
             if event.server_timestamp < started_ms - 60_000:
