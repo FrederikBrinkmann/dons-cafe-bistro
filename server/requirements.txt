@@ -5,4 +5,4 @@ requests==2.32.3
 reportlab==4.2.5
 matrix-nio==0.26.0
 PyYAML==6.0.2
-gunicorn==22.0.0
+gunicorn==27.0.1
