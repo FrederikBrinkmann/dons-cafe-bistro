@@ -3,7 +3,7 @@
 # Backend-Code als auch die statische Website (index.html, agb.html,
 # impressum.html, datenschutz.html, assets/) enthalten, die server/routes/site.py ausliefert.
 
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 WORKDIR /app
 
